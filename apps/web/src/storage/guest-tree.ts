@@ -73,10 +73,15 @@ async function withStore<T>(mode: IDBTransactionMode, operation: (store: IDBObje
   return new Promise<T>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, mode);
     const request = operation(transaction.objectStore(STORE_NAME));
-    request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Guest storage operation failed"));
-    transaction.oncomplete = () => database.close();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Guest storage transaction failed"));
+    transaction.oncomplete = () => {
+      database.close();
+      resolve(request.result);
+    };
+    transaction.onabort = transaction.onerror = () => {
+      database.close();
+      reject(transaction.error ?? new Error("Guest storage transaction failed"));
+    };
   });
 }
 
@@ -163,20 +168,37 @@ export async function appendGuestHistory(entries: Omit<GuestHistoryRecord, "revi
 }
 
 export async function touchGuestTree(timeoutMs = DEFAULT_GUEST_TIMEOUT_MS) {
-  const record = await loadGuestTree();
-  if (!record) return;
   const now = Date.now();
-  const updatedRecord = {
-    ...record,
-    lastActivity: now,
-    expiresAt: now + timeoutMs,
-    sessionId: getGuestSessionId(),
-  } satisfies GuestTreeRecord;
+  const sessionId = getGuestSessionId();
   try {
-    await withStore<IDBValidKey>("readwrite", (store) => store.put(updatedRecord));
+    // Read and refresh in one transaction so activity cannot overwrite a newer edit.
+    const record = await withStore<GuestTreeRecord | undefined>("readwrite", (store) => {
+      const request = store.get(RECORD_ID);
+      request.onsuccess = () => {
+        const current = request.result as GuestTreeRecord | undefined;
+        if (!current) return;
+        if (current.sessionId !== sessionId || isGuestTreeExpired(current, now)) {
+          store.delete(RECORD_ID);
+          removeFallbackTree();
+          return;
+        }
+        const lastActivity = Math.max(now, current.lastActivity);
+        store.put({ ...current, lastActivity, expiresAt: lastActivity + timeoutMs });
+      };
+      return request;
+    });
+    if (record) return;
   } catch {
-    writeFallbackTree(updatedRecord);
+    // Fall through to the latest localStorage record, without an asynchronous read/write gap.
   }
+  const record = readFallbackTree();
+  if (!record) return;
+  if (record.sessionId !== sessionId || isGuestTreeExpired(record, now)) {
+    removeFallbackTree();
+    return;
+  }
+  const lastActivity = Math.max(now, record.lastActivity);
+  writeFallbackTree({ ...record, lastActivity, expiresAt: lastActivity + timeoutMs });
 }
 
 export async function deleteGuestTree() {

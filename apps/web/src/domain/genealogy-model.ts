@@ -1,5 +1,6 @@
 import type { Data, Datum, GenealogyRelation } from "../types/data";
 import { getDisplayName } from "../utils/chart-data";
+import type { Gender } from "@gedflow/api/domain/gender";
 
 export type CanonicalName = {
   value: string;
@@ -12,7 +13,7 @@ export type CanonicalEvent = Record<string, unknown> & { type: string };
 export type CanonicalPerson = {
   id: string;
   externalId?: string;
-  gender: "M" | "F" | "U";
+  gender: Gender;
   isLiving?: boolean;
   names: CanonicalName[];
   notes: string[];

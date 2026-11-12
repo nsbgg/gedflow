@@ -1,4 +1,5 @@
 import z from "zod";
+import { genderSchema } from "@gedflow/api/domain/gender";
 
 const chartPersonSchema = z.object({
   id: z.string().min(1),
@@ -16,7 +17,7 @@ export const gedflowJsonSchema = z.object({
   tree: z.object({
     title: z.string().min(1),
   }).passthrough(),
-  people: z.array(chartPersonSchema).min(1),
+  people: z.array(chartPersonSchema),
   images: z.array(z.object({
     id: z.string().min(1),
     personId: z.string().min(1).optional(),
@@ -33,14 +34,14 @@ export const gedflowJsonV2Schema = z.object({
   tree: z.object({ title: z.string().min(1) }).passthrough(),
   people: z.array(z.object({
     id: z.string().min(1),
-    gender: z.enum(["M", "F", "U"]),
+    gender: genderSchema,
     names: z.array(z.record(z.string(), z.unknown())),
     notes: z.array(z.string()),
     events: z.array(z.record(z.string(), z.unknown())),
     residences: z.array(z.record(z.string(), z.unknown())),
     media: z.array(z.record(z.string(), z.unknown())),
     rawData: z.record(z.string(), z.unknown()),
-  }).passthrough()).min(1),
+  }).passthrough()),
   relationships: z.array(z.object({
     id: z.string().min(1),
     type: z.enum(["partner", "parent_child", "guardian", "other"]),

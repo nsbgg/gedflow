@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { addManualPerson, createManualPerson } from "../../web/src/utils/create-person";
+import { emptyPersonDraft } from "../../web/src/utils/person-draft";
+import { createGedflowJson, parseGedflowJson } from "../../web/src/utils/gedflow-json";
+import { removePersonFromTree } from "../../web/src/utils/delete-person";
 
 const directory = mkdtempSync(join(tmpdir(), "gedflow-history-import-test-"));
 process.env.DATABASE_URL = `file:${join(directory, "test.db").replaceAll("\\", "/")}`;
@@ -41,6 +45,87 @@ afterAll(async () => {
 });
 
 describe("GedFlow history import", () => {
+  test("deletes people and normalized records, supports an empty account tree, and restores from history", async () => {
+    const root = createManualPerson("Deletion root", "U");
+    root.data.images = [{ id: "deletion-portrait", src: "test:image", name: "Portrait" }];
+    const initial = createGedflowJson([root]);
+    const tree = await caller.tree.create({ title: "Deletion test", data: initial });
+    const removed = removePersonFromTree([root], root.id, root.id);
+    await expect(caller.tree.update({ id: tree.id, expectedRevision: 1, operation: "delete_person", data: createGedflowJson(removed.data) })).rejects.toThrow("changed");
+    expect(parseGedflowJson((await caller.tree.get({ id: tree.id }))!.data)).toHaveLength(1);
+    await caller.tree.update({ id: tree.id, expectedRevision: 0, operation: "delete_person", data: createGedflowJson(removed.data) });
+    const empty = await caller.tree.get({ id: tree.id });
+    expect(empty!.title).toBe("Deletion test");
+    expect(parseGedflowJson(empty!.data)).toEqual([]);
+    const rows = await clientDb.execute({ sql: "SELECT id FROM genealogy_person WHERE tree_id = ?", args: [tree.id] });
+    expect(rows.rows).toHaveLength(0);
+    const history = await caller.tree.historyDetail({ treeId: tree.id, revision: 1 });
+    expect(history.operation).toBe("delete_person");
+    expect(history.differences).toContainEqual(expect.objectContaining({ entity: "people", id: root.id, after: null }));
+    await caller.tree.historyApply({ treeId: tree.id, revision: 1, mode: "undo", expectedRevision: 1, requestId: "undo-person-deletion" });
+    const restored = parseGedflowJson((await caller.tree.get({ id: tree.id }))!.data);
+    expect(restored[0]!.id).toBe(root.id);
+    expect(restored[0]!.data.images).toHaveLength(1);
+  });
+
+  test("saves full person details and a new relationship together with one revision", async () => {
+    const selected = createManualPerson("Selected example", "U");
+    const initial = createGedflowJson([selected]);
+    const tree = await caller.tree.create({ title: "Full details", data: initial });
+    const { person, data } = addManualPerson([selected], { ...emptyPersonDraft(), name: "New parent", gender: "NB",
+      birthday: "01.02.1900", birthPlace: "Berlin", deceased: true, deathDate: "03.04.1980", notes: "Example note",
+      images: [{ id: "test-image", src: "data:image/png;base64,example", name: "Portrait" }], primaryImageId: "test-image",
+    }, { personId: selected.id, type: "parent", startDate: "01.01.1920" });
+    const document = createGedflowJson(data);
+    await expect(caller.tree.update({ id: tree.id, expectedRevision: 1, operation: "create_person", data: document })).rejects.toThrow("changed");
+    const unchanged = await caller.tree.get({ id: tree.id });
+    expect(parseGedflowJson(unchanged!.data)).toHaveLength(1);
+    expect(unchanged!.revision).toBe(0);
+    await caller.tree.update({ id: tree.id, expectedRevision: 0, operation: "create_person", data: document });
+    const saved = await caller.tree.get({ id: tree.id });
+    const restored = parseGedflowJson(saved!.data);
+    const parent = restored.find(item => item.id === person.id)!;
+    expect(parent.data).toMatchObject({ birthday: "01.02.1900", birthPlace: "Berlin", living: false,
+      deathDate: "03.04.1980", notes: ["Example note"], gender: "NB", avatar: "data:image/png;base64,example" });
+    expect(parent.rels.children).toEqual([selected.id]);
+    expect(restored.find(item => item.id === selected.id)!.rels.parents).toEqual([person.id]);
+    expect(saved!.revision).toBe(1);
+    expect((await caller.tree.history({ treeId: tree.id })).entries.map(entry => entry.operation)).toEqual(["create_person", "create_tree"]);
+  });
+
+  test("adds independent people through the web save route and records the operation", async () => {
+    const initial = document("Root example");
+    const tree = await caller.tree.create({ title: "Root example's family tree", data: initial });
+    const added = { ...initial.people[0]!, id: "independent", names: [{ type: "birth", value: "New example" }] };
+    await caller.tree.update({ id: tree.id, expectedRevision: 0, operation: "create_person", data: { ...initial, people: [...initial.people, added] } });
+    const saved = await caller.tree.get({ id: tree.id });
+    expect(saved!.title).toBe("Root example's family tree");
+    expect((saved!.data as typeof initial).people.map(person => person.id)).toEqual(["p1", "independent"]);
+    const history = await caller.tree.historyDetail({ treeId: tree.id, revision: 1 });
+    expect(history.operation).toBe("create_person");
+    expect(history.differences).toContainEqual(expect.objectContaining({ entity: "people", id: "independent", before: null }));
+  });
+
+  test("persists additional genders in documents, normalized rows, person edits, and history", async () => {
+    const initial = document("Example person");
+    const tree = await caller.tree.create({ title: "Gender options", sourceFormat: "native", data: {
+      ...initial, people: initial.people.map(person => ({ ...person, gender: "NB" as const })),
+    } });
+    const genderInStorage = async () => (await clientDb.execute({
+      sql: "select gender from genealogy_person where tree_id=? order by id", args: [tree.id],
+    })).rows.map((row: { gender: unknown }) => row.gender);
+    expect(await genderInStorage()).toEqual(["NB"]);
+    const saved = await caller.tree.get({ id: tree.id });
+    expect((saved!.data as { people: Array<{ gender: string }> }).people[0]!.gender).toBe("NB");
+    await caller.tree.updatePerson({ treeId: tree.id, personId: "p1", gender: "O", expectedRevision: 0, requestId: "gender-other" });
+    expect(await genderInStorage()).toEqual(["O"]);
+    const revision = await caller.tree.historyDetail({ treeId: tree.id, revision: 1 });
+    expect(revision.differences).toContainEqual(expect.objectContaining({ field: "gender", before: "NB", after: "O" }));
+    const added = await caller.tree.createPerson({ treeId: tree.id, name: "Another example", gender: "NB", expectedRevision: 1, requestId: "gender-nonbinary" });
+    expect(added.person.gender).toBe("NB");
+    expect((await genderInStorage()).sort()).toEqual(["NB", "O"]);
+  });
+
   test("round-trips revisions, snapshots, and details through the tree API", async () => {
     const source = await caller.tree.create({ title: "Source tree", sourceFormat: "native", data: document("Before") as any });
     await caller.tree.update({ id: source.id, expectedRevision: 0, title: "Source tree renamed", data: document("After") as any });

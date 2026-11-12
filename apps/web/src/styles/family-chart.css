@@ -2,6 +2,7 @@
   --female-color: rgb(196, 138, 146);
   --male-color: rgb(120, 159, 172);
   --genderless-color: lightgray;
+  --other-color: #a38bb9;
   --background-color: rgb(33, 33, 33);
   --text-color: #fff;
 
@@ -35,6 +36,11 @@
 .f3 .card-genderless .card-body-rect,
 .f3 .card-genderless .text-overflow-mask {
   fill: var(--genderless-color);
+}
+.f3 rect.card-other,
+.f3 .card-other .card-body-rect,
+.f3 .card-other .text-overflow-mask {
+  fill: var(--other-color);
 }
 .f3 .card_add .card-body-rect {
   fill: #3b5560;
@@ -475,6 +481,10 @@
 .f3 div.card-genderless .person-icon svg {
   background-color: var(--genderless-color);
 }
+.f3 div.card-other .card-inner,
+.f3 div.card-other .person-icon svg {
+  background-color: var(--other-color);
+}
 
 .f3 div.card-new-rel .card-inner,
 .f3 div.card-new-rel .person-icon svg {
@@ -513,6 +523,13 @@
 .f3 div.card-unknown .card-inner {
   background-color: var(--background-color);
   border: 1px solid;
+}
+
+.f3 div.card-new-rel.card-other .card-inner,
+.f3 div.card-to-add.card-other .card-inner,
+.f3 div.card-unknown.card-other .card-inner {
+  color: var(--other-color);
+  border-color: var(--other-color);
 }
 
 .f3 div.card-unknown .card-inner .card-label {
@@ -779,6 +796,12 @@
 
 .f3-genderless-color {
   color: var(--genderless-color);
+}
+.f3-other-bg {
+  background-color: var(--other-color);
+}
+.f3-other-color {
+  color: var(--other-color);
 }
 
 .f3-autocomplete-cont {

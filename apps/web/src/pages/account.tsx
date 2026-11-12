@@ -71,6 +71,7 @@ export default function AccountPage() {
 
   function startNewTree() {
     window.localStorage.removeItem("gedflow-active-tree-id");
+    window.sessionStorage.setItem("gedflow-start-new-tree", "true");
     void navigate({ to: "/editor" });
   }
 

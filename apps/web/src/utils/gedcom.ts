@@ -1,4 +1,5 @@
 import type { Data, Datum, GenealogyRelation } from "../types/data";
+import { normalizeGender, type Gender } from "@gedflow/api/domain/gender";
 
 type GedcomEvent = {
   type: string;
@@ -21,7 +22,7 @@ type ParsedRecord = {
 };
 
 type FamilyLink = { familyId: string; role: "spouse" | "child"; pedigree?: string; adoptionBy?: string; status?: string };
-type ParsedPerson = ParsedRecord & { data: Record<string, unknown>; rels: Datum["rels"]; familyLinks: FamilyLink[]; images: Array<{ src: string; name: string }> };
+type ParsedPerson = ParsedRecord & { data: Record<string, unknown>; rels: Datum["rels"]; familyLinks: FamilyLink[]; images: Array<{ src: string; name: string }>; genderOverride?: Gender };
 type ParsedFamily = ParsedRecord & { spouses: string[]; children: string[] };
 type CurrentRecord = { type: "person"; value: ParsedPerson } | { type: "family"; value: ParsedFamily } | null;
 
@@ -93,6 +94,11 @@ export function parseGedcom(gedText: string): Data {
       if (parsed.level === 1 && parsed.tag !== "FAMC") currentFamilyLink = null;
       if (parsed.level === 1 && parsed.tag === "NAME") person.data.name = parsed.value;
       else if (parsed.level === 1 && parsed.tag === "SEX") person.data.gender = parsed.value;
+      else if (parsed.level === 1 && parsed.tag === "_GEDFLOW_GENDER") {
+        const gender = normalizeGender(parsed.value);
+        if (gender === "NB" || gender === "O") person.genderOverride = gender;
+        addCustomTag(person, parsed.tag, parsed.value);
+      }
       // FAMS/FAMC point to family records, not directly to people. The family
       // pass below resolves them into chart relationships without leaking the
       // family ID into the person relationship arrays.
@@ -246,7 +252,7 @@ export function parseGedcom(gedText: string): Data {
 
   return people.map((person): Datum => ({
     id: person.id,
-    data: { ...person.data, images: person.images, gender: person.data.gender === "M" ? "M" : person.data.gender === "F" ? "F" : "U", birthday: person.data.birthday || person.events.find((event) => event.type === "BIRT")?.date || "", gedcomId: `@${person.id}@`, events: person.events, notes: person.notes, sources: person.sources, media: person.media, customTags: person.customTags, rawGedcom: person.rawGedcom },
+    data: { ...person.data, images: person.images, gender: normalizeGender(person.genderOverride ?? person.data.gender), birthday: person.data.birthday || person.events.find((event) => event.type === "BIRT")?.date || "", gedcomId: `@${person.id}@`, events: person.events, notes: person.notes, sources: person.sources, media: person.media, customTags: person.customTags, rawGedcom: person.rawGedcom },
     rels: person.rels,
   }));
 }

@@ -1,5 +1,6 @@
 import type { Data, Datum } from "../types/data";
 import { getDisplayName } from "./chart-data";
+import { normalizeGender } from "@gedflow/api/domain/gender";
 
 type EventRecord = { type?: string; date?: string; place?: string; notes?: string[]; sources?: string[]; media?: string[] };
 
@@ -41,7 +42,10 @@ export function createGedcom(data: Data) {
     if (!id) continue;
     lines.push(`0 ${id} INDI`);
     lines.push(`1 NAME ${clean(getDisplayName(person))}`);
-    if (person.data.gender === "M" || person.data.gender === "F") lines.push(`1 SEX ${person.data.gender}`);
+    const gender = normalizeGender(person.data.gender);
+    // Keep SEX within GEDCOM 5.5.1's defined values; preserve GedFlow identities separately.
+    lines.push(`1 SEX ${gender === "M" || gender === "F" ? gender : "U"}`);
+    if (gender === "NB" || gender === "O") lines.push(`1 _GEDFLOW_GENDER ${gender}`);
     const events = Array.isArray(person.data.events) ? person.data.events : [];
     for (const event of events) if (event && typeof event === "object") addEvent(lines, event as EventRecord);
     addNotes(lines, person.data.notes);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent, type MouseEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as L from "leaflet";
@@ -9,6 +9,8 @@ import { createLayoutCacheKey, loadCachedLayout, saveCachedLayout, getLayoutCach
 import { AccountAvatar } from "../components/account-avatar";
 import { GedFlowToast, type ToastKind } from "../components/gedflow-toast";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { CreatePersonDialog } from "../components/create-person-dialog";
+import { ImportDestinationDialog } from "../components/import-destination-dialog";
 import { TreeHistory } from "../components/tree-history";
 import { SettingsTabs, PersonEditorTabs, type SettingsTab, type PersonEditorTab } from "../components/settings-tabs";
 import { SearchableSelect } from "../components/searchable-select";
@@ -28,6 +30,12 @@ import { getDisplayName, normalizeChartData, reconcileRemovedParentFamilyMetadat
 import { getChartLifecycleKey } from "../utils/chart-lifecycle";
 import { createGedflowJson, parseGedflowHistorySnapshot, parseGedflowJson } from "../utils/gedflow-json";
 import { createGedcom } from "../utils/gedcom-export";
+import { isPersonDeceased } from "../utils/person-life-status";
+import { addManualPerson, type NewPersonConnection } from "../utils/create-person";
+import { applyPersonDraft, type PersonDraft, type PersonImage, type LocationDraft } from "../utils/person-draft";
+import { removePersonFromTree } from "../utils/delete-person";
+import { mergeImportedTree } from "../utils/merge-imported-tree";
+import { genderValues, genderLabels } from "@gedflow/api/domain/gender";
 import loadingAnimationSvg from "../../public/gf_path_fb.svg?raw";
 
 type FamilyTreePageProps = {
@@ -84,33 +92,6 @@ function normalizeImportedHistory(value: unknown, fallbackTitle: string): TreeHi
   return { version: 1, entries };
 }
 
-type PersonDraft = {
-  personId: string;
-  name: string;
-  birthday: string;
-  birthPlace: string;
-  birthLocation: LocationDraft;
-  deathDate: string;
-  deathPlace: string;
-  deathLocation: LocationDraft;
-  gender: "M" | "F" | "U";
-  notes: string;
-  images: PersonImage[];
-  primaryImageId: string;
-  avatar: string;
-};
-
-type PersonImage = {
-  id: string;
-  src: string;
-  name: string;
-};
-
-type LocationDraft = {
-  latitude: number | null;
-  longitude: number | null;
-};
-
 type RelationType = "spouse" | "parent" | "child";
 type RelationshipDetail = {
   personId: string;
@@ -131,6 +112,7 @@ type ImportLayoutChoice = {
   reason?: "threshold" | "detailed-failed";
   savedLayout?: LayoutTreeDto;
   savedHistory?: TreeHistoryArchive;
+  appendCount?: number;
 };
 
 function getManualTreeTitle(data: Data, mainId: string) {
@@ -278,7 +260,7 @@ function LegacyLocationPicker({ value, onChange }: { value: LocationDraft; onCha
       <span>{value.latitude !== null && value.longitude !== null ? `${value.latitude}, ${value.longitude}` : "No map location selected"}</span>
       <button type="button" className="location-open-button" onClick={() => setMapOpen(true)}>Set location</button>
     </div>
-    {mapOpen && createPortal(<div className="location-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setMapOpen(false); }}>
+    {mapOpen && createPortal(<div className="location-modal-backdrop" role="presentation" onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") setMapOpen(false); }} onMouseDown={(event) => { if (event.currentTarget === event.target) setMapOpen(false); }}>
       <section className="location-modal" role="dialog" aria-modal="true" aria-label="Choose location">
         <div className="location-modal-heading"><div><strong>Choose location</strong><small>Search an address or click and drag the map</small></div><button type="button" className="location-modal-close" onClick={() => setMapOpen(false)} aria-label="Close location picker">×</button></div>
         <div className="location-search-row">
@@ -396,7 +378,7 @@ function LocationPicker({ text, value, onTextChange, onChange }: { text: string;
 
   return <div className="location-picker">
     <div className="location-input-row"><input value={text} onChange={(event) => { onTextChange(event.target.value); onChange({ latitude: null, longitude: null }); }} placeholder="City, region, country" aria-label="Place" /><button type="button" className="location-open-button" onClick={() => { setQuery(text); setSearchError(""); setSearching(false); setMapOpen(true); }} aria-label="Open map location picker">Map</button></div>
-    {mapOpen && createPortal(<div className="location-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setMapOpen(false); }}>
+    {mapOpen && createPortal(<div className="location-modal-backdrop" role="presentation" onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") setMapOpen(false); }} onMouseDown={(event) => { if (event.currentTarget === event.target) setMapOpen(false); }}>
       <section className="location-modal" role="dialog" aria-modal="true" aria-label="Choose location">
         <div className="location-modal-heading"><div><strong>Choose location</strong><small>Search an address or click the map</small></div><button type="button" className="location-modal-close" onClick={() => setMapOpen(false)} aria-label="Close location picker">×</button></div>
         <div className="location-search-row"><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchAddress(); } }} placeholder="Search an address" aria-label="Search an address" /><button type="button" className="location-search-button" onClick={() => void searchAddress()} disabled={searching}>{searching ? "…" : "Search"}</button></div>
@@ -407,6 +389,127 @@ function LocationPicker({ text, value, onTextChange, onChange }: { text: string;
         <button type="button" className="location-confirm-button" onClick={() => void confirmLocation()} disabled={searching || value.latitude === null || value.longitude === null}>Use this location</button>
       </section>
     </div>, document.body)}
+  </div>;
+}
+
+function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange }: {
+  personDraft: PersonDraft;
+  setPersonDraft: Dispatch<SetStateAction<PersonDraft>>;
+  onImageBusyChange?: (busy: boolean) => void;
+}) {
+  const deathDetailsId = useId();
+  const [imageError, setImageError] = useState("");
+  const imageUploadsRef = useRef(0);
+  async function selectPersonImages(files: FileList | File[] | undefined) {
+    if (!personDraft) return;
+    const imageFiles = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
+    setImageError("");
+    try {
+      imageUploadsRef.current += 1;
+      onImageBusyChange?.(true);
+      const newImages = await Promise.all(imageFiles.map(readImage));
+      setPersonDraft(current => ({
+        ...current,
+        images: [...current.images, ...newImages],
+        primaryImageId: current.primaryImageId || newImages[0]?.id || "",
+        avatar: current.avatar || newImages[0]?.src || "",
+      }));
+    } catch (imageError: unknown) {
+      console.error("Image could not be read", imageError);
+      setImageError("That image could not be added.");
+    } finally {
+      imageUploadsRef.current -= 1;
+      onImageBusyChange?.(imageUploadsRef.current > 0);
+    }
+  }
+
+  function setPrimaryImage(imageId: string) {
+    if (!personDraft) return;
+    const image = personDraft.images.find((value) => value.id === imageId);
+    setPersonDraft({ ...personDraft, primaryImageId: imageId, avatar: image?.src || "" });
+  }
+
+  function removePersonImage(imageId: string) {
+    if (!personDraft) return;
+    const images = personDraft.images.filter((image) => image.id !== imageId);
+    const primaryImageId = personDraft.primaryImageId === imageId ? images[0]?.id || "" : personDraft.primaryImageId;
+    setPersonDraft({ ...personDraft, images, primaryImageId, avatar: images.find((image) => image.id === primaryImageId)?.src || "" });
+  }
+
+  return <div className="person-details-fields">
+            <fieldset className="person-details-group">
+              <legend>Person</legend>
+            <label>
+              Name
+              <input maxLength={300} required value={personDraft.name} onChange={(event) => setPersonDraft({ ...personDraft, name: event.target.value })} />
+            </label>
+            <label>
+              Gender
+              <SearchableSelect aria-label="Gender" value={personDraft.gender} onChange={(event) => setPersonDraft({ ...personDraft, gender: event.target.value as PersonDraft["gender"] })}>
+                {genderValues.map(value => <option key={value} value={value}>{genderLabels[value]}</option>)}
+              </SearchableSelect>
+            </label>
+            </fieldset>
+            <fieldset className="person-details-group">
+              <legend>Birth</legend>
+            <label>
+              Birth date
+                  <input value={personDraft.birthday} onChange={(event) => setPersonDraft({ ...personDraft, birthday: event.target.value })} placeholder={`e.g. ${getBirthDateExample()}`} />
+            </label>
+            <label>
+              Birth place
+              <LocationPicker text={personDraft.birthPlace} value={personDraft.birthLocation} onTextChange={(birthPlace) => setPersonDraft((draft) => draft && ({ ...draft, birthPlace }))} onChange={(birthLocation) => setPersonDraft((draft) => draft && ({ ...draft, birthLocation }))} />
+            </label>
+            </fieldset>
+            <fieldset className="person-details-group">
+              <legend className="person-death-legend">
+                <label className="person-death-toggle">
+                  <span>Death</span>
+                  <input type="checkbox" role="switch" aria-label="Deceased" aria-controls={deathDetailsId} aria-expanded={personDraft.deceased} checked={Boolean(personDraft.deceased)} onChange={(event) => setPersonDraft({ ...personDraft, deceased: event.target.checked })} />
+                  <span className="person-death-switch" aria-hidden="true" />
+                </label>
+              </legend>
+            {personDraft.deceased && <div id={deathDetailsId} className="person-death-fields">
+            <label>
+              Death date
+                  <input value={personDraft.deathDate} onChange={(event) => setPersonDraft({ ...personDraft, deathDate: event.target.value })} placeholder="dd.mm.yyyy (optional)" />
+            </label>
+            <label>
+              Death place
+              <LocationPicker text={personDraft.deathPlace} value={personDraft.deathLocation} onTextChange={(deathPlace) => setPersonDraft((draft) => draft && ({ ...draft, deathPlace }))} onChange={(deathLocation) => setPersonDraft((draft) => draft && ({ ...draft, deathLocation }))} />
+            </label>
+            </div>}
+            </fieldset>
+            <fieldset className="person-details-group">
+              <legend>Notes</legend>
+              <textarea aria-label="Notes" value={personDraft.notes} onChange={(event) => setPersonDraft({ ...personDraft, notes: event.target.value })} rows={3} placeholder="Add notes about this person…" />
+            </fieldset>
+            <fieldset className="person-details-group person-images-editor">
+              <legend>Images <span className="person-details-count">{personDraft.images.length}</span></legend>
+              <label className="image-upload-dropzone">
+                <input type="file" accept="image/*" multiple onChange={(event) => { void selectPersonImages(event.target.files || undefined); event.currentTarget.value = ""; }} />
+                <span className="image-upload-icon" aria-hidden="true">＋</span>
+                <span><strong>Add images</strong><small>Choose one or more files</small></span>
+              </label>
+              {personDraft.images.length > 0 && (
+                <div className="person-image-grid" aria-label="Saved person images">
+                  {personDraft.images.map((image) => (
+                    <div className={`person-image-item${personDraft.primaryImageId === image.id ? " is-primary" : ""}`} key={image.id}>
+                      <label className="person-image-choice">
+                        <img src={image.src} alt={image.name} />
+                        <span className="person-image-primary">
+                          <input type="radio" name={`primary-person-image-${deathDetailsId}`} checked={personDraft.primaryImageId === image.id} onChange={() => setPrimaryImage(image.id)} />
+                          <span>Card image</span>
+                        </span>
+                      </label>
+                      <button type="button" className="person-image-remove" onClick={() => removePersonImage(image.id)} aria-label={`Remove ${image.name}`}>×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+    {imageError && <p role="alert" className="location-error">{imageError}</p>}
   </div>;
 }
 
@@ -441,11 +544,28 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [showAllPeople, setShowAllPeople] = useState(true);
   const [showCardEvents, setShowCardEvents] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("gedflow-show-card-events") === "true");
   const [showLayoutDebug, setShowLayoutDebug] = useState(false);
+  const [dimDeceasedPeople, setDimDeceasedPeople] = useState(() => {
+    try { return window.localStorage.getItem("gedflow-dim-deceased-people") === "true"; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem("gedflow-dim-deceased-people", String(dimDeceasedPeople)); }
+    catch { /* The display preference still works when browser storage is unavailable. */ }
+  }, [dimDeceasedPeople]);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>("detailed");
   const [pendingImport, setPendingImport] = useState<ImportLayoutChoice | null>(null);
+  const [importDestinationFile, setImportDestinationFile] = useState<File | null>(null);
+  const appendingImportRef = useRef(false);
   const [locatingRoot, setLocatingRoot] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 700px)").matches);
   const [guestDataSaved, setGuestDataSaved] = useState(false);
+  const [createPersonOpen, setCreatePersonOpen] = useState(false);
+  const [personToDelete, setPersonToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [personDeleteBusy, setPersonDeleteBusy] = useState(false);
+  const deletingPersonRef = useRef(false);
+  const [creationContext, setCreationContext] = useState<{ id: string; name: string } | null>(null);
+  const creatingPersonRef = useRef(false);
+  const startNewTreeRef = useRef(window.sessionStorage.getItem("gedflow-start-new-tree") === "true");
   const [guestDataConfirmOpen, setGuestDataConfirmOpen] = useState(false);
   const [guestDataDeleteBusy, setGuestDataDeleteBusy] = useState(false);
   const [gedflowExportOpen, setGedflowExportOpen] = useState(false);
@@ -637,7 +757,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   async function persistTree(nextData: Data, nextMainId: string, title?: string, createNewAccountTree = false, operation = "update_tree"): Promise<{ storage: "account" | "guest"; treeId?: string }> {
     if (session.data?.user && (createNewAccountTree || activeTreeStorage !== "guest")) {
       if (accountTreeId && !createNewAccountTree) {
-        const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" ? "update_person" : "update_tree");
+        const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" || operation === "create_person" || operation === "delete_person" ? operation : "update_tree");
         if (!result.updated) throw new Error("The account tree could not be updated");
         setHistoryVersion(version => version + 1);
         return { storage: "account", treeId: accountTreeId };
@@ -665,7 +785,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     setHistoryVersion(version => version + 1);
     setSelectedPersonId(null);
     setPendingLayoutUpdate(null);
-    if (!restoredData.length) { setData([]); return; }
+    if (!restoredData.length) { displayEmptyTree(); showToast("success", "Earlier version restored"); return; }
     if (getTopologySignature(restoredData) === renderedTopologySignatureRef.current && applyDataWithoutRelayout(restoredData)) {
       showToast("success", "Earlier version restored");
       return;
@@ -756,6 +876,17 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     let cancelled = false;
 
     async function loadTree() {
+      if (startNewTreeRef.current) {
+        if (session.isPending) return;
+        startNewTreeRef.current = false;
+        window.sessionStorage.removeItem("gedflow-start-new-tree");
+        setData([]);
+        setMainId("");
+        setActiveTreeStorage(null);
+        setLoading(false);
+        setCreatePersonOpen(true);
+        return;
+      }
       // Wait for authentication before loading a selected account tree. Loading
       // the sample first can leave its in-flight layout on a freshly opened tab.
       if (accountTreeId && session.isPending) return;
@@ -920,6 +1051,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       deathPlace: deathEvent.place,
       deathLocation: deathEvent.location,
       gender: selectedPerson.data.gender,
+      deceased: isPersonDeceased(selectedPerson),
       notes: Array.isArray(notes) ? notes.join("\n") : String(notes || ""),
       images,
       primaryImageId: images.find((image) => image.src === String(selectedPerson.data.avatar || ""))?.id || images[0]?.id || "",
@@ -1452,45 +1584,61 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     return result;
   }
 
+  function openCreatePerson() {
+    flushPersonDraft();
+    const selected = dataRef.current.find(person => person.id === selectedPersonId);
+    setCreationContext(selected ? { id: selected.id, name: getDisplayName(selected) } : null);
+    setCreatePersonOpen(true);
+  }
+
+  async function addPerson(draft: PersonDraft, connection?: NewPersonConnection) {
+    if (creatingPersonRef.current) return;
+    creatingPersonRef.current = true;
+    let before = dataRef.current;
+    const previousMainId = mainId;
+    let layoutApplied = false;
+    try {
+      flushPersonDraft();
+      await personSaveQueueRef.current;
+      before = dataRef.current;
+      const { person, data: nextData } = addManualPerson(before, draft, connection);
+      const nextMainId = before.length ? mainId : person.id;
+      startGraphUpdate(false);
+      const laidOut = await requestAndRenderLayout(nextData, nextMainId, layoutMode, true, 30, 30, "fit", undefined, before);
+      if (!laidOut) throw new Error("The family graph is still updating. Please try again.");
+      layoutApplied = true;
+      if ((!session.data?.user || activeTreeStorage === "guest") && !guestDataSaved && before.length) {
+        await saveGuestTree(before, previousMainId);
+      }
+      await persistTree(laidOut, nextMainId, undefined, false, "create_person");
+      dataRef.current = laidOut;
+      setShowAllPeople(true);
+      setAncestryDepth(30);
+      setProgenyDepth(30);
+      setPersonEditorTab("details");
+      setSelectedPersonId(person.id);
+      setCreatePersonOpen(false);
+      showToast("success", "Person added");
+    } catch (error) {
+      if (layoutApplied && before.length) {
+        await requestAndRenderLayout(before, previousMainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "fit");
+      } else if (layoutApplied) {
+        setData([]);
+        setMainId("");
+        setChartResetVersion(version => version + 1);
+      }
+      throw error;
+    } finally {
+      creatingPersonRef.current = false;
+      finishGraphUpdate();
+    }
+  }
+
   async function savePerson(personId: string, draft: PersonDraft) {
     if ((!session.data?.user || activeTreeStorage === "guest") && !guestDataSaved) {
       await saveGuestTree(dataRef.current, mainId);
     }
-    const updatedData = normalizeChartData(dataRef.current.map((person) => {
-      if (person.id !== personId) return person;
-      const existingEvents = Array.isArray(person.data.events) ? person.data.events : [];
-      const updateEvent = (type: string, date: string, place: string, location: LocationDraft) => {
-        const event = existingEvents.find((value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && (value as Record<string, unknown>).type === type));
-        if (event) return existingEvents.map((value) => value === event ? { ...event, date, place, location } : value);
-        if (!date && !place && location.latitude === null) return existingEvents;
-        return [...existingEvents, { type, date, place, location }];
-      };
-      const withBirth = updateEvent("BIRT", draft.birthday, draft.birthPlace, draft.birthLocation);
-      const events = withBirth === existingEvents ? updateEvent("DEAT", draft.deathDate, draft.deathPlace, draft.deathLocation) : (() => {
-        const event = withBirth.find((value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && (value as Record<string, unknown>).type === "DEAT"));
-        if (event) return withBirth.map((value) => value === event ? { ...event, date: draft.deathDate, place: draft.deathPlace, location: draft.deathLocation } : value);
-        return draft.deathDate || draft.deathPlace || draft.deathLocation.latitude !== null ? [...withBirth, { type: "DEAT", date: draft.deathDate, place: draft.deathPlace, location: draft.deathLocation }] : withBirth;
-      })();
-      return {
-        ...person,
-        data: {
-          ...person.data,
-          label: draft.name,
-          name: draft.name,
-          birthday: draft.birthday,
-          birthPlace: draft.birthPlace,
-          birthLocation: draft.birthLocation,
-          deathDate: draft.deathDate,
-          deathPlace: draft.deathPlace,
-          deathLocation: draft.deathLocation,
-          events,
-          gender: draft.gender,
-          notes: draft.notes ? [draft.notes] : [],
-          images: draft.images,
-          avatar: draft.images.find((image) => image.id === draft.primaryImageId)?.src || "",
-        },
-      };
-    }));
+    const updatedData = normalizeChartData(dataRef.current.map(person => person.id === personId ? applyPersonDraft(person, draft) : person));
     if (!await updateChartDataIncrementally(updatedData)) return;
     dataRef.current = updatedData;
     try {
@@ -1501,36 +1649,88 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     }
   }
 
-  async function selectPersonImages(files: FileList | File[] | undefined) {
-    if (!personDraft) return;
-    const imageFiles = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
-    if (imageFiles.length === 0) return;
+  function displayEmptyTree() {
+    layoutRequestSequenceRef.current += 1;
+    settingsSwitchSequenceRef.current += 1;
+    activeLayoutAbortRef.current?.abort();
+    activeLayoutAbortRef.current = null;
+    pendingLayoutDataRef.current = null;
+    lastLayoutResponseRef.current = null;
+    renderedTopologySignatureRef.current = "";
+    renderedLayoutInputRef.current = "";
+    remoteMainIdRef.current = "";
+    remoteSettingsKeyRef.current = `${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+    setPendingLayoutUpdate(null);
+    dataRef.current = [];
+    setData([]);
+    setMainId("");
+    setSearch("");
+    setChartResetVersion(version => version + 1);
+  }
+
+  async function deleteSelectedPerson() {
+    if (!personToDelete || deletingPersonRef.current) return;
+    deletingPersonRef.current = true;
+    setPersonDeleteBusy(true);
+    let saved = false;
     try {
-      const newImages = await Promise.all(imageFiles.map(readImage));
-      const images = [...personDraft.images, ...newImages];
-      setPersonDraft({
-        ...personDraft,
-        images,
-        primaryImageId: personDraft.primaryImageId || newImages[0]?.id || "",
-        avatar: personDraft.avatar || newImages[0]?.src || "",
-      });
-    } catch (imageError: unknown) {
-      console.error("Image could not be read", imageError);
-      showToast("error", "That image could not be added.");
+      flushPersonDraft();
+      await personSaveQueueRef.current;
+      const before = dataRef.current;
+      const removed = removePersonFromTree(before, personToDelete.id, mainId);
+      startGraphUpdate(false);
+      let prepared: LayoutResponse | null = null;
+      if (removed.data.length) {
+        const laidOut = await requestAndRenderLayout(removed.data, removed.mainId, layoutMode, true, 30, 30,
+          "fit", undefined, before, true);
+        prepared = lastLayoutResponseRef.current;
+        if (!laidOut || !prepared) throw new Error("The family graph is still updating. Please try again.");
+      }
+      if (session.data?.user && activeTreeStorage !== "guest" && !accountTreeId) {
+        // Preserve a baseline so deleting from an unsaved sample is undoable too.
+        const created = await createAccountTree(getManualTreeTitle(before, mainId), before);
+        await updateAccountTree(created.id, removed.data, undefined, "delete_person");
+        setAccountTreeId(created.id);
+        setActiveTreeStorage("account");
+        window.localStorage.setItem("gedflow-active-tree-id", created.id);
+        setHistoryVersion(version => version + 1);
+      } else {
+        if ((!session.data?.user || activeTreeStorage === "guest") && !guestDataSaved) await saveGuestTree(before, mainId);
+        await persistTree(removed.data, removed.mainId, undefined, false, "delete_person");
+      }
+      saved = true;
+      if (personSaveTimerRef.current !== null) window.clearTimeout(personSaveTimerRef.current);
+      personSaveTimerRef.current = null;
+      personDraftRef.current = null;
+      setPersonDraft(null);
+      setSelectedPersonId(null);
+      setRelationPersonId("");
+      setPendingLayoutUpdate(null);
+      setPersonToDelete(null);
+      if (!removed.data.length) displayEmptyTree();
+      else if (prepared && chartRef.current) {
+        chartRef.current.updateData(removed.data).updateMainId(removed.mainId)
+          .applyComputedTree(hydrateLayoutTree(prepared.tree, removed.data), { initial: false, tree_position: "fit", transition_time: 0 });
+        dataRef.current = removed.data;
+        setData(removed.data);
+        setMainId(removed.mainId);
+        setShowAllPeople(true);
+        setAncestryDepth(30);
+        setProgenyDepth(30);
+        remoteMainIdRef.current = removed.mainId;
+        remoteSettingsKeyRef.current = renderedSettingsKeyRef.current = `${layoutMode}:true:30:30`;
+        renderedTopologySignatureRef.current = getTopologySignature(removed.data);
+        renderedLayoutInputRef.current = stableSerializeLayoutInput(getLayoutCacheDataInput(removed.data, { show_all_people: true }));
+      }
+      showToast("success", "Person deleted. You can undo this in version history.");
+    } catch (error) {
+      console.error("Person could not be deleted", error);
+      showToast("error", saved ? "The person was deleted, but the graph could not be displayed. Reload the page." : "The person could not be deleted. Your tree is unchanged.");
+    } finally {
+      deletingPersonRef.current = false;
+      setPersonDeleteBusy(false);
+      finishGraphUpdate(true);
     }
-  }
-
-  function setPrimaryImage(imageId: string) {
-    if (!personDraft) return;
-    const image = personDraft.images.find((value) => value.id === imageId);
-    setPersonDraft({ ...personDraft, primaryImageId: imageId, avatar: image?.src || "" });
-  }
-
-  function removePersonImage(imageId: string) {
-    if (!personDraft) return;
-    const images = personDraft.images.filter((image) => image.id !== imageId);
-    const primaryImageId = personDraft.primaryImageId === imageId ? images[0]?.id || "" : personDraft.primaryImageId;
-    setPersonDraft({ ...personDraft, images, primaryImageId, avatar: images.find((image) => image.id === primaryImageId)?.src || "" });
   }
 
   async function addRelationship() {
@@ -1747,6 +1947,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!pendingImport) return;
     const importChoice = pendingImport;
     flushSync(() => setPendingImport(null));
+    if (importChoice.appendCount !== undefined) {
+      void applyAppendedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, importChoice.appendCount);
+      return;
+    }
     void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, undefined, importChoice.savedLayout, importChoice.savedHistory);
   }
 
@@ -1805,6 +2009,94 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       const message = getImportErrorMessage(importError);
       showToast("error", message);
     }
+  }
+
+  function selectImportFile(file: File) {
+    if (graphUpdating || appendingImportRef.current) return;
+    if (dataRef.current.length) setImportDestinationFile(file);
+    else void importFile(file);
+  }
+
+  async function appendImportFile(file: File) {
+    if (appendingImportRef.current) return;
+    appendingImportRef.current = true;
+    startGraphUpdate();
+    try {
+      flushPersonDraft();
+      await personSaveQueueRef.current;
+      let imported: Data;
+      if (/\.(?:gedflow(?:\.json)?|json)$/i.test(file.name)) {
+        imported = parseGedflowJson(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+      } else {
+        // Request the existing backend parsing/threshold step, without laying
+        // out the second tree first or duplicating GEDCOM parsing in the UI.
+        const parsed = await calculateLayoutRemotely({ gedcomFile: file,
+          importLimits: { people: 0, partners: 0, connections: 0 },
+          options: currentLayoutSettings('', 'detailed', true, 30, 30) });
+        imported = parsed.data;
+      }
+      const merged = mergeImportedTree(dataRef.current, imported);
+      const root = merged.some(p => p.id === mainId) ? mainId : getInitialMainId(merged);
+      const stats = getImportLayoutStats(merged);
+      if (exceedsImportLayoutLimits(stats, IMPORT_LAYOUT_LIMITS)) {
+        setPendingImport({ data: merged, mainId: root, ...stats, fileName: file.name, reason: 'threshold', appendCount: imported.length });
+      } else await applyAppendedData(merged, root, 'detailed', file.name, imported.length);
+    } catch (error) {
+      console.error('Additional tree import failed', error);
+      showToast('error', getImportErrorMessage(error));
+    } finally {
+      appendingImportRef.current = false;
+      finishGraphUpdate(true);
+    }
+  }
+
+  async function applyAppendedData(merged: Data, root: string, mode: LayoutMode, fileName: string, addedCount: number) {
+    startGraphUpdate();
+    const previousMode = layoutMode;
+    let saved = false;
+    try {
+      const laidOut = await requestAndRenderLayout(merged, root, mode, true, 30, 30, 'fit', undefined, undefined, true);
+      const prepared = lastLayoutResponseRef.current;
+      if (!laidOut || !prepared || !chartRef.current) throw new Error('The family graph is still updating. Please try again.');
+      // Preserve a baseline for undo when adding to an unsaved guest sample.
+      if ((!session.data?.user || activeTreeStorage === 'guest') && !guestDataSaved) await saveGuestTree(dataRef.current, mainId);
+      if (session.data?.user && activeTreeStorage !== 'guest' && !accountTreeId) {
+        const created = await createAccountTree(getManualTreeTitle(dataRef.current, mainId), dataRef.current);
+        await updateAccountTree(created.id, merged);
+        setAccountTreeId(created.id);
+        setActiveTreeStorage('account');
+        window.localStorage.setItem('gedflow-active-tree-id', created.id);
+        setHistoryVersion(version => version + 1);
+      } else await persistTree(merged, root);
+      saved = true;
+      chartRef.current.updateData(merged).updateMainId(root)
+        .applyComputedTree(hydrateLayoutTree(prepared.tree, merged), { initial: false, tree_position: 'fit' });
+      dataRef.current = merged;
+      setData(merged);
+      setMainId(root);
+      setLayoutMode(mode);
+      setShowAllPeople(true);
+      setAncestryDepth(30);
+      setProgenyDepth(30);
+      setSelectedPersonId(null);
+      setSearch('');
+      setPendingLayoutUpdate(null);
+      remoteMainIdRef.current = root;
+      renderedSettingsKeyRef.current = remoteSettingsKeyRef.current = `${mode}:true:30:30`;
+      renderedTopologySignatureRef.current = getTopologySignature(merged);
+      renderedLayoutInputRef.current = stableSerializeLayoutInput(getLayoutCacheDataInput(merged, { show_all_people: true }));
+      showToast('success', `Added ${addedCount} ${addedCount === 1 ? 'person' : 'people'} to this tree. Connect them in Relationships.`);
+    } catch (error) {
+      chartRef.current?.setLayoutMode(previousMode).setShowAllPeople(showAllPeople)
+        .setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth);
+      if (!saved && mode === 'detailed' && error instanceof Error && error.message.includes('Observable detailed layout could not solve')) {
+        setPendingImport({ data: merged, mainId: root, ...getImportLayoutStats(merged), fileName,
+          reason: 'detailed-failed', appendCount: addedCount });
+      } else {
+        console.error('Additional tree import failed', error);
+        showToast('error', saved ? 'The tree was saved, but could not be displayed. Reload the page.' : getImportErrorMessage(error));
+      }
+    } finally { finishGraphUpdate(true); }
   }
 
   async function exportJson() {
@@ -1886,9 +2178,24 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
 
   return (
     <main className={`family-tree-page${showLayoutDebug ? " layout-debug-enabled" : ""}`}>
-      <div ref={chartContainerRef} id="FamilyChart" className={`f3${graphUpdating ? " graph-updating" : ""}${showCardEvents ? " show-card-events" : ""}`} />
+      <div ref={chartContainerRef} id="FamilyChart" className={`f3${graphUpdating ? " graph-updating" : ""}${showCardEvents ? " show-card-events" : ""}${dimDeceasedPeople ? " dim-deceased-people" : ""}`} />
       {graphUpdating && <div className={`graph-loading${graphLoaderFading ? " graph-loading-fading" : ""}`} role="status" aria-label="Updating family graph" aria-live="polite"><span key={graphAnimationId} className="graph-loading-compositor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: loadingAnimationSvg }} /></div>}
       {toast && <GedFlowToast kind={toast.kind} message={toast.message} />}
+      <div className={`account-launcher add-person-launcher${selectedPersonId ? " editor-open" : ""}`}>
+        <button type="button" className="account-trigger add-person-trigger" aria-label="Add person" aria-haspopup="dialog" aria-expanded={createPersonOpen} onClick={openCreatePerson} disabled={loading || graphUpdating || session.isPending}>
+          <svg className="account-trigger-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          <span className="add-person-tooltip" aria-hidden="true">Add person</span>
+        </button>
+      </div>
+      {createPersonOpen && <CreatePersonDialog firstPerson={data.length === 0} selectedPerson={creationContext} onCreate={addPerson} onCancel={() => setCreatePersonOpen(false)} renderFields={(draft, setDraft, onImageBusyChange) => <PersonDetailsFields personDraft={draft} setPersonDraft={setDraft} onImageBusyChange={onImageBusyChange} />} />}
+      {!loading && data.length === 0 && <section className="tree-empty-state" aria-label="Empty family tree"><h2>Start your family tree</h2><p>Add your first person or import a family tree.</p><button type="button" onClick={openCreatePerson} disabled={graphUpdating}>Add person</button></section>}
+      {importDestinationFile && <ImportDestinationDialog fileName={importDestinationFile.name}
+        onCancel={() => setImportDestinationFile(null)} onChoose={mode => {
+          const file = importDestinationFile;
+          setImportDestinationFile(null);
+          if (mode === 'append') void appendImportFile(file);
+          else void importFile(file);
+        }} />}
       {pendingImport && <div className="layout-choice-backdrop" role="presentation">
         <section className="layout-choice-modal" role="dialog" aria-modal="true" aria-labelledby="layout-choice-title">
           <div className="layout-choice-heading">
@@ -1906,7 +2213,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <strong>{pendingImport.reason === "detailed-failed" ? "Use fast layout" : "Fast"}</strong>
             </button>
           </div>
-          {pendingImport.reason === "detailed-failed" && <button type="button" className="layout-choice-cancel" onClick={() => void cancelPendingImport()}>Cancel import</button>}
+          <button type="button" className="layout-choice-cancel" onClick={() => void cancelPendingImport()}>Cancel import</button>
         </section>
       </div>}
       {pendingLayoutUpdate && <div className="layout-choice-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) applyPendingLayoutUpdate(); }}>
@@ -1989,7 +2296,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
-                  if (file) void importFile(file);
+                  if (file) selectImportFile(file);
                 }}
               />
               <div className="upload">
@@ -2080,6 +2387,15 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </label>
 
             <label className="tree-filter-check">
+              <input className="tree-filter-check-input" type="checkbox" checked={dimDeceasedPeople} onChange={(event) => setDimDeceasedPeople(event.target.checked)} />
+              <span className="tree-filter-check-switch" aria-hidden="true" />
+              <span className="tree-filter-check-content">
+                <strong>Dim deceased people</strong>
+                <small>Reduce opacity for deceased people and anyone born over 130 years ago.</small>
+              </span>
+            </label>
+
+            <label className="tree-filter-check">
               <input className="tree-filter-check-input" type="checkbox" checked={showLayoutDebug} onChange={(event) => setShowLayoutDebug(event.target.checked)} />
               <span className="tree-filter-check-switch" aria-hidden="true" />
               <span className="tree-filter-check-content">
@@ -2112,71 +2428,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             <p className="person-editor-id">ID: {selectedPersonId}</p>
             <PersonEditorTabs active={personEditorTab} onChange={setPersonEditorTab} />
             <section className="person-editor-tab-panel" id="person-editor-panel-details" role="tabpanel" aria-labelledby="person-editor-tab-details" hidden={personEditorTab !== "details"} tabIndex={0} onBlurCapture={() => flushPersonDraft()}>
-            <fieldset className="person-details-group">
-              <legend>Person</legend>
-            <label>
-              Name
-              <input value={personDraft.name} onChange={(event) => setPersonDraft({ ...personDraft, name: event.target.value })} />
-            </label>
-            <label>
-              Gender
-              <SearchableSelect aria-label="Gender" value={personDraft.gender} onChange={(event) => setPersonDraft({ ...personDraft, gender: event.target.value as PersonDraft["gender"] })}>
-                <option value="U">Unknown</option>
-                <option value="F">Female</option>
-                <option value="M">Male</option>
-              </SearchableSelect>
-            </label>
-            </fieldset>
-            <fieldset className="person-details-group">
-              <legend>Birth</legend>
-            <label>
-              Birth date
-                  <input value={personDraft.birthday} onChange={(event) => setPersonDraft({ ...personDraft, birthday: event.target.value })} placeholder={`e.g. ${getBirthDateExample()}`} />
-            </label>
-            <label>
-              Birth place
-              <LocationPicker text={personDraft.birthPlace} value={personDraft.birthLocation} onTextChange={(birthPlace) => setPersonDraft((draft) => draft && ({ ...draft, birthPlace }))} onChange={(birthLocation) => setPersonDraft((draft) => draft && ({ ...draft, birthLocation }))} />
-            </label>
-            </fieldset>
-            <fieldset className="person-details-group">
-              <legend>Death</legend>
-            <label>
-              Death date
-                  <input value={personDraft.deathDate} onChange={(event) => setPersonDraft({ ...personDraft, deathDate: event.target.value })} placeholder="dd.mm.yyyy (optional)" />
-            </label>
-            <label>
-              Death place
-              <LocationPicker text={personDraft.deathPlace} value={personDraft.deathLocation} onTextChange={(deathPlace) => setPersonDraft((draft) => draft && ({ ...draft, deathPlace }))} onChange={(deathLocation) => setPersonDraft((draft) => draft && ({ ...draft, deathLocation }))} />
-            </label>
-            </fieldset>
-            <fieldset className="person-details-group">
-              <legend>Notes</legend>
-              <textarea aria-label="Notes" value={personDraft.notes} onChange={(event) => setPersonDraft({ ...personDraft, notes: event.target.value })} rows={3} placeholder="Add notes about this person…" />
-            </fieldset>
-            <fieldset className="person-details-group person-images-editor">
-              <legend>Images <span className="person-details-count">{personDraft.images.length}</span></legend>
-              <label className="image-upload-dropzone">
-                <input type="file" accept="image/*" multiple onChange={(event) => { void selectPersonImages(event.target.files || undefined); event.currentTarget.value = ""; }} />
-                <span className="image-upload-icon" aria-hidden="true">＋</span>
-                <span><strong>Add images</strong><small>Choose one or more files</small></span>
-              </label>
-              {personDraft.images.length > 0 && (
-                <div className="person-image-grid" aria-label="Saved person images">
-                  {personDraft.images.map((image) => (
-                    <div className={`person-image-item${personDraft.primaryImageId === image.id ? " is-primary" : ""}`} key={image.id}>
-                      <label className="person-image-choice">
-                        <img src={image.src} alt={image.name} />
-                        <span className="person-image-primary">
-                          <input type="radio" name="primary-person-image" checked={personDraft.primaryImageId === image.id} onChange={() => setPrimaryImage(image.id)} />
-                          <span>Card image</span>
-                        </span>
-                      </label>
-                      <button type="button" className="person-image-remove" onClick={() => removePersonImage(image.id)} aria-label={`Remove ${image.name}`}>×</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </fieldset>
+            <PersonDetailsFields personDraft={personDraft} setPersonDraft={update => setPersonDraft(current => current ? typeof update === "function" ? update(current) : update : null)} />
             </section>
             <section className="person-editor-tab-panel" id="person-editor-panel-relations" role="tabpanel" aria-labelledby="person-editor-tab-relations" hidden={personEditorTab !== "relations"} tabIndex={0}>
               <div className="relationship-list">
@@ -2223,9 +2475,19 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               </button>
             </fieldset>
             </section>
+            <div className="person-delete-actions"><button type="button" className="person-delete-button" disabled={graphUpdating || personDeleteBusy} onClick={() => {
+              flushPersonDraft();
+              setPersonToDelete({ id: selectedPersonId, name: personDraft.name || "Unnamed person" });
+            }}>Delete person</button></div>
           </section>
         </aside>
       )}
+      <ConfirmDialog open={Boolean(personToDelete)} title={`Delete "${personToDelete?.name || "this person"}"?`}
+        message={<>{"This removes the person, their images, and all their relationships from this tree. Other people remain. "}
+          {data.length === 1 ? "The tree will become empty. " : personToDelete?.id === mainId ? "A new root person will be selected. " : ""}
+          {"You can undo this in version history."}</>}
+        confirmLabel="Delete person" busy={personDeleteBusy} busyLabel="Deleting…"
+        onCancel={() => setPersonToDelete(null)} onConfirm={deleteSelectedPerson} />
       <ConfirmDialog
         open={guestDataConfirmOpen}
         title="Delete guest data?"

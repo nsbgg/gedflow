@@ -6,6 +6,7 @@ import { Store } from "../types/store";
 import { TreeDatum } from "../types/treeData";
 import { CardDim } from "../types/card";
 import { formatGenealogyDate } from "../utils/date-format";
+import { isPersonDeceased } from "../utils/person-life-status";
 
 export default function CardHtml(props: {
   style: 'default' | 'imageCircleRect' | 'imageCircle' | 'imageRect' | 'rect';
@@ -154,8 +155,10 @@ export default function CardHtml(props: {
 
   function getClassList(d: TreeDatum) {
     const class_list = []
+    if (isPersonDeceased(d.data)) class_list.push('card-deceased')
     if (d.data.data.gender === 'M') class_list.push('card-male')
     else if (d.data.data.gender === 'F') class_list.push('card-female')
+    else if (d.data.data.gender === 'NB' || d.data.data.gender === 'O') class_list.push('card-other')
     else class_list.push('card-genderless')
 
     class_list.push(`card-depth-${d.is_ancestry ? -d.depth : d.depth}`)

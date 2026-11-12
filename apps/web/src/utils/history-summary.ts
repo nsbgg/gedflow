@@ -1,5 +1,6 @@
 import type { HistoryDifference } from "../auth/tree-api";
 import { formatGenealogyDate } from "./date-format";
+import { genderLabels, genderSchema } from "@gedflow/api/domain/gender";
 
 type RecordValue = Record<string, unknown>;
 
@@ -69,7 +70,8 @@ function relationChange(difference: HistoryDifference) {
 }
 
 function genderName(value: unknown) {
-  return value === "M" ? "male" : value === "F" ? "female" : value === "U" ? "unspecified" : text(value);
+  const parsed = genderSchema.safeParse(value);
+  return parsed.success ? parsed.data === "U" ? "unspecified" : genderLabels[parsed.data].toLowerCase() : text(value);
 }
 
 function describeOne(difference: HistoryDifference, hasCanonicalRelationships: boolean): string[] {

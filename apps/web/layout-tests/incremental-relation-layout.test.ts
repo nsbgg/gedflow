@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { parseGedcom } from '../src/utils/gedcom';
 import calculateTree from '../src/layout/calculate-tree';
 import { serializeLayoutTree } from '../src/layout/layout-protocol';
+import { calculateIncrementalPersonRemoval } from '../src/layout/incremental-person-removal';
+import { removePersonFromTree } from '../src/utils/delete-person';
 
 const person = (id: string, rels: { parents?: string[]; spouses?: string[]; children?: string[] } = {}) => ({
   id, data: { gender: 'U' as const, label: id },
@@ -25,6 +27,58 @@ const relation = (id: string, a: string, b: string, points: [number, number][]):
 });
 
 describe('incremental relationship layout', () => {
+  test('briefly compacts new partners while leaving unrelated families fixed', () => {
+    const before: Data = [person('a'), person('b'), person('c', { spouses: ['d'] }), person('d', { spouses: ['c'] })];
+    const after: Data = [person('a', { spouses: ['b'] }), person('b', { spouses: ['a'] }), ...before.slice(2)];
+    const keep = relation('partner:c,d', 'c', 'd', [[1282, 100], [1330, 100]]);
+    const previous = tree([node('a', 200, 100, 0), node('b', 836, 100, 0),
+      node('c', 1200, 100, 0), node('d', 1412, 100, 0)], [keep]);
+    const result = calculateIncrementalRelationLayout(before, after, previous, 750, true)!;
+    expect(result.tier).toBe('family');
+    expect(Math.abs(result.tree.nodes[0].x - result.tree.nodes[1].x)).toBe(212);
+    expect(result.tree.nodes.slice(2)).toEqual(previous.nodes.slice(2));
+    expect(result.tree.links.find(link => link.id === keep.id)).toEqual(keep);
+    expect(findCardPathCollisions(result.tree.links.map(link => ({ points: link.d })),
+      result.tree.nodes.map(n => ({ id: n.personId, x: n.x, y: n.y })), 164, 54)).toHaveLength(0);
+  });
+
+  test('compacts the surviving family after deleting a child and preserves outsiders', () => {
+    const before: Data = [person('p', { children: ['a', 'b', 'c'] }),
+      ...['a', 'b', 'c'].map(id => person(id, { parents: ['p'] })), person('outside')];
+    const seeded = tree([node('p', 200, 100, 0), node('a', 200, 250, 1),
+      node('b', 624, 250, 1), node('c', 1048, 250, 1), node('outside', 1500, 100, 0)]);
+    const previous = calculateIncrementalRelationLayout(before.map(p => person(p.id)), before, seeded)!.tree;
+    const removed = removePersonFromTree(before, 'b', 'p');
+    const result = calculateIncrementalPersonRemoval(before, removed.data, previous, 'p', true)!;
+    expect(result).not.toBeNull();
+    const oldSpan = previous.nodes.find(n => n.personId === 'c')!.x - previous.nodes.find(n => n.personId === 'a')!.x;
+    const newSpan = result.tree.nodes.find(n => n.personId === 'c')!.x - result.tree.nodes.find(n => n.personId === 'a')!.x;
+    expect(newSpan).toBeLessThan(oldSpan);
+    expect(result.tree.nodes.find(n => n.personId === 'outside')).toEqual(seeded.nodes.at(-1));
+    expect(result.tree.links.every(link => !link.person_ids?.includes('b'))).toBe(true);
+    expect(findCardPathCollisions(result.tree.links.map(link => ({ points: link.d })),
+      result.tree.nodes.map(n => ({ id: n.personId, x: n.x, y: n.y })), 164, 54)).toHaveLength(0);
+  });
+
+  test('adds a partnership despite an unchanged collision in an unrelated family', () => {
+    const before: Data = [person('a'), person('b'), person('c', { spouses: ['d'] }),
+      person('d', { spouses: ['c'] }), person('obstacle')];
+    const after: Data = [person('a', { spouses: ['b'] }), person('b', { spouses: ['a'] }), ...before.slice(2)];
+    const keep = relation('partner:c,d', 'c', 'd',
+      [[282, 250], [500, 250], [500, 100], [718, 100], [718, 250]]);
+    const previous = tree([node('a', 200, 500, 0), node('b', 412, 500, 0),
+      node('c', 200, 250, 0), node('d', 800, 250, 0), node('obstacle', 500, 100, 0)], [keep]);
+    const result = calculateIncrementalRelationLayout(before, after, previous);
+    expect(result?.tier).toBe('route');
+    expect(result?.tree.nodes).toEqual(previous.nodes);
+    expect(result?.tree.links.find(link => link.id === keep.id)).toEqual(keep);
+    const added = result!.tree.links.filter(link => link.id !== keep.id);
+    expect(added).toHaveLength(1);
+    expect(added[0].d).toEqual([[282, 500], [330, 500]]);
+    expect(findCardPathCollisions(added.map(link => ({ points: link.d })),
+      previous.nodes.map(n => ({ id: n.personId, x: n.x, y: n.y })), 164, 54)).toHaveLength(0);
+  });
+
   test('draws a new partner connection without moving a card', () => {
     const before: Data = [person('a'), person('b')];
     const after: Data = [person('a', { spouses: ['b'] }), person('b', { spouses: ['a'] })];

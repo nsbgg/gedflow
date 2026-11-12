@@ -83,7 +83,7 @@ export async function getAccountTree(id: string) {
         treeRevisions.set(tree.id, tree.revision);
     return tree;
 }
-export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" = "update_tree") {
+export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" | "create_person" | "delete_person" = "update_tree") {
     const expectedRevision = treeRevisions.get(id);
     if (expectedRevision === undefined)
         throw new Error("Reload this tree before saving changes");

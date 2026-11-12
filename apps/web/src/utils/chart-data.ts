@@ -1,4 +1,5 @@
 import type { Data, Datum, GenealogyRelation } from "../types/data";
+import { normalizeGender } from "@gedflow/api/domain/gender";
 
 function cleanName(value: unknown) {
   return String(value || "")
@@ -42,7 +43,7 @@ export function normalizeChartData(input: unknown): Data {
       id,
       data: {
         ...rawData,
-        gender: rawData.gender === "M" || rawData.gender === "F" ? rawData.gender : "U",
+        gender: normalizeGender(rawData.gender),
       },
       rels: {
         // Keep every imported parent candidate. The focused tree renderer may

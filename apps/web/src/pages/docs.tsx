@@ -103,7 +103,7 @@ export function FormatDocsPage() {
     <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Field</th><th>Type / requirement</th><th>Description</th></tr></thead><tbody>
       <tr><th scope="row"><code>id</code></th><td>Required · string</td><td>Unique person identifier used by relationships and image references.</td></tr>
       <tr><th scope="row"><code>externalId</code></th><td>Optional · string</td><td>Identifier from another system.</td></tr>
-      <tr><th scope="row"><code>gender</code></th><td>Required · M | F | U</td><td>Gender value; <code>U</code> means unknown or unspecified.</td></tr>
+      <tr><th scope="row"><code>gender</code></th><td>Required · M | F | NB | O | U</td><td>GedFlow gender value: male, female, non-binary, other, or unknown/unspecified.</td></tr>
       <tr><th scope="row"><code>isLiving</code></th><td>Optional · boolean</td><td>Whether the person is living.</td></tr>
       <tr><th scope="row"><code>names</code></th><td>Required · array</td><td>Name records: required string <code>value</code> and <code>type</code>; optional string <code>original</code>.</td></tr>
       <tr><th scope="row"><code>notes</code></th><td>Required · string[]</td><td>Free-form notes.</td></tr>
@@ -126,7 +126,7 @@ export function FormatDocsPage() {
     <pre className="docs-code docs-schema"><code>{`{
   "id": "<unique person ID>",
   "externalId": "<string>",             // optional; another system's ID
-  "gender": "<M | F | U>",               // required; U means unknown/unspecified
+  "gender": "<M | F | NB | O | U>",      // required; NB = non-binary, O = other
   "isLiving": true,                       // optional boolean
   "names": [                              // required array
     {
@@ -150,6 +150,8 @@ export function FormatDocsPage() {
   "rawData": { "...": "<imported/custom fields>" }
 }`}</code></pre>
     <p><code>events</code>, <code>residences</code>, <code>media</code>, and <code>rawData</code> retain source-specific details. Event examples above are common conventions; only <code>type</code> is required by the event shape.</p>
+    <h3>Gender in GEDCOM exports</h3>
+    <p>GedFlow preserves all five gender options in its JSON files. When exporting GEDCOM 5.5.1, Non-binary and Other use <code>SEX U</code> plus the GedFlow extension <code>_GEDFLOW_GENDER NB</code> or <code>_GEDFLOW_GENDER O</code>. GedFlow restores that extension on import, regardless of its position relative to <code>SEX</code>. Other genealogy applications may not recognize the extension. These identity values are separate from GEDCOM 7’s <code>SEX X</code> value for intersex people. See the <a href="https://gedcom.io/changelog/" target="_blank" rel="noreferrer">FamilySearch GEDCOM guidance</a>.</p>
 
     <h2>Relationship fields</h2>
     <p>Each relationship requires the fields below. IDs in <code>personIds</code> and <code>childIds</code> must refer to people in the same document.</p>
@@ -191,14 +193,25 @@ export function FormatDocsPage() {
 }`}</code></pre>
     <p>Uploaded images use data URLs and can be stored in the same file. External URLs and relative paths remain references; the referenced files must still be available.</p>
     <h2>Import and export</h2>
+    <p>When adding a file to an existing tree, incoming identities are separated from existing records and the combined graph is arranged again. Only opening the file as another tree restores its saved layout and history. Additional imports keep the current tree history instead. See <Link to="/docs/editor">Working in the editor</Link> for the import choices.</p>
     <p>The editor can import GEDCOM and GedFlow JSON files, including older GedFlow versions 1 and 2. Exports use version 3. In the GedFlow export dialog, choose whether to include saved positioning (including connection paths), revision history, or both. Positioning is enabled by default for trees with 200 or more people; history is off by default. Importing a GedFlow file automatically restores any included, compatible positioning and valid revision history. GEDCOM files do not carry these GedFlow-specific extras.</p>
   </DocsLayout>;
 }
 
 export function EditorDocsPage() {
   return <DocsLayout title="Edit a tree in context." intro="The graph is the working surface: select a person to view details, then edit their information or relationships in the side panel.">
-    <h2>Start with a family file</h2><p>Open <Link to="/editor">the editor</Link> and import a GEDCOM or GedFlow file from the File tab. GedFlow files restore included positioning and revision history automatically. You can also explore the example tree.</p>
-    <h2>People and relationships</h2><p>Person details are saved as you edit. The Relations tab lets you add or remove parent, partner, and child links. The graph updates to reflect the changed family structure.</p>
+    <h2>Start with a family file</h2><p>Open <Link to="/editor">the editor</Link> and import a GEDCOM or GedFlow file from the File tab. Opening a GedFlow file as another tree restores included positioning and revision history automatically. You can also explore the example tree.</p>
+    <h3>Add another family tree</h3><p>If a tree is already open, choose Add to current tree to import additional people as separate family groups. Existing people, the root person, tree name, and current version history are kept. Incoming person, family, and image IDs are given separate identities, so reused GEDCOM IDs cannot overwrite existing records. Importing the same file again adds another copy; people are not merged automatically.</p>
+    <p>The combined graph is arranged again and saved in the current guest or account tree. Select a person and use the Relations tab to connect them to someone from the imported group. Undo this change in version history removes the additional import. Saved positions and history from the second file are not applied to the combined tree. Choose Open as another tree when you want those extras restored instead; for guests, this replaces the tree stored in this browser. Canceling the choice leaves the current tree unchanged.</p>
+    <h2>People and relationships</h2><p>Use the plus button at the bottom right to add a person. Its Add person label appears on hover or keyboard focus, and the button moves left when the person editor is open. The dialog offers the same fields as the editor: name, gender, birth date and place (including a map picker), deceased status, death date and place, notes, and images with a chosen card image. Only the name is required.</p>
+    <p>If someone is selected when you press Add person, choose whether the new person is their partner, parent, or child, or choose No relationship. The labels name the selected person to make the direction clear. Optional relationship start and end dates are available. The person, their details, and the chosen relationship are saved together; canceling adds nothing.</p>
+    <p>The first person becomes the root and names a manually created tree. Further people keep that tree name. After saving, the editor opens for further changes. The view shows all people so the new person is visible. New tree on your account page starts with an empty tree; canceling the dialog leaves it empty until you add someone or import a file.</p>
+    <p>Person details are saved as you edit. The Relations tab lets you add or remove parent, partner, and child links. The graph updates to reflect the changed family structure.</p>
+    <h3>Delete a person</h3><p>Choose Delete person at the bottom of the person editor and confirm the named person. This removes them, their images, and their relationships from the current tree. Other people remain, including any family branches that become disconnected. The all-people view shows those remaining branches. A new root is selected if needed; deleting the last person leaves an empty tree where you can add someone again.</p>
+    <p>The deletion is recorded in version history. Use Undo this change or restore an earlier revision to recover the person, their details, images, and relationships. Canceling the confirmation or a failed save leaves the tree unchanged.</p>
+    <p>The Gender field offers Unknown, Female, Male, Non-binary, and Other. Non-binary and Other use purple cards. The chosen value is saved with the person and preserved in GedFlow files; GEDCOM exports use a GedFlow extension for the additional options.</p>
+    <h2>Living and deceased people</h2><p>Use the switch in the Death section of the person editor to mark a person as deceased, even without any dates. Off means living and hides the death fields; on means deceased and shows optional death date and place fields. Existing death information is retained when you turn the switch off. People already identified as deceased start with the switch on. People born more than 130 years ago are also displayed as deceased, even when marked Living. Otherwise, explicit status takes precedence over events. For a birth year without a day and month, the age rule uses the end of that year. Missing or unrecognized dates do not trigger the age rule. The explicit status is preserved in GedFlow files; the age rule affects the display without rewriting records.</p>
+    <p>In the View settings, enable Dim deceased people to show their cards at reduced opacity. Selected and hovered cards stay fully visible. This preference is off by default and is remembered in this browser; toggling it does not recalculate positions or connection paths.</p>
     <h2>Save a portable copy</h2><p>Use Export GedFlow to save a GedFlow document. Its options let you include saved positioning (with connection paths), revision history, or both. Positioning is enabled by default for trees with 200 or more people; history is off by default. Use Export GEDCOM when you need to exchange family data with genealogy software.</p>
   </DocsLayout>;
 }

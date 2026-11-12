@@ -36,9 +36,9 @@ export interface BaseFormCreator {
     id: 'gender';
     type: 'switch';
     label: 'Gender';
-    initial_value: 'M' | 'F' | 'U';
+    initial_value: Datum['data']['gender'];
     disabled: boolean;
-    options: {value: 'M' | 'F'; label: string}[];
+    options: {value: Datum['data']['gender']; label: string}[];
   };
   linkExistingRelative?: any;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listTreeHistory, type TreeHistoryList } from "../auth/tree-api";
 
-const operations: Record<string, string> = { create_tree: "Stammbaum angelegt", update_tree: "Stammbaum bearbeitet", create_person: "Person hinzugefügt", update_person: "Person bearbeitet",
+const operations: Record<string, string> = { create_tree: "Stammbaum angelegt", update_tree: "Stammbaum bearbeitet", create_person: "Person hinzugefügt", update_person: "Person bearbeitet", delete_person: "Person gelöscht",
   create_relationship: "Relation hinzugefügt", update_relationship: "Relation bearbeitet", restore_revision: "Stand wiederhergestellt", undo_change: "Änderung zurückgenommen", baseline: "Ausgangsstand" };
 
 export function TreeHistorySummary({ treeId, version, disabled = false, onOpen }: { treeId: string | null; version: number; disabled?: boolean; onOpen: (revision?: number) => void }) {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { genderSchema } from "../domain/gender";
 
 export const canonicalDocument = z.object({
   format: z.literal("gedflow"),
@@ -10,7 +11,7 @@ export const canonicalDocument = z.object({
   people: z.array(z.object({
     id: z.string().min(1),
     externalId: z.string().optional(),
-    gender: z.enum(["M", "F", "U"]),
+    gender: genderSchema,
     isLiving: z.boolean().optional(),
     names: z.array(z.object({ value: z.string(), type: z.string(), original: z.string().optional() }).passthrough()),
     notes: z.array(z.string()),

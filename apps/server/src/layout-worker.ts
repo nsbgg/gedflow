@@ -70,11 +70,33 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         }
         const options = request.type === "gedcom" && !request.options.main_id ? { ...request.options, main_id: mainId } : request.options;
         const previous = request.type === 'layout' ? request.previous : undefined;
-        const incremental = previous && options.show_all_people
-            ? (await import(new URL('layout/incremental-relation-layout.ts', webSource).href))
-                .calculateIncrementalRelationLayout(normalizeChartData(previous.data), data, previous.tree)
+        // Routing around fixed cards cannot introduce a new generation. A new
+        // parent/child edge that conflicts with the old rows needs the regular
+        // layout solver, which also keeps the partners on their shared row.
+        const previousNodes = new Map<string, any>(previous?.tree.nodes.map((node: any) => [node.personId, node]) || []);
+        const previousPeople = new Map<string, any>(previous?.data.map(person => [person.id, person]) || []);
+        const needsGenerationLayout = Boolean(previous && data.some((person: Record<string, any>) => {
+            const child = previousNodes.get(person.id);
+            const old = previousPeople.get(person.id);
+            return child && old && person.rels.parents.some((parentId: string) => {
+                const parent = previousNodes.get(parentId);
+                return parent && !old.rels?.parents?.includes(parentId) &&
+                    (child.depth <= parent.depth || child.y - parent.y < 70);
+            });
+        }));
+        const personAddition = previous && options.show_all_people && options.main_id === previous.tree.main_id
+            ? (await import(new URL('layout/incremental-person-layout.ts', webSource).href))
+                .calculateIncrementalPersonLayout(normalizeChartData(previous.data), data, previous.tree)
             : null;
-        if (previous && options.show_all_people && !incremental &&
+        const personRemoval = previous && options.show_all_people
+            ? (await import(new URL('layout/incremental-person-removal.ts', webSource).href))
+                .calculateIncrementalPersonRemoval(normalizeChartData(previous.data), data, previous.tree, options.main_id, true)
+            : null;
+        const incremental = personAddition || personRemoval || (previous && options.show_all_people && !needsGenerationLayout
+            ? (await import(new URL('layout/incremental-relation-layout.ts', webSource).href))
+                .calculateIncrementalRelationLayout(normalizeChartData(previous.data), data, previous.tree, undefined, true)
+            : null);
+        if (previous && options.show_all_people && !incremental && !needsGenerationLayout &&
             previous.tree.nodes.length === data.length &&
             data.every((person: Record<string, any>) => previous.tree.nodes.some((node: any) => node.personId === person.id)) &&
             data.some((person: Record<string, any>) => {

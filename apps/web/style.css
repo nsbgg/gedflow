@@ -629,7 +629,7 @@ html,
   position: fixed;
   top: 50%;
   left: 50%;
-  z-index: 1300;
+  z-index: 4000;
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%);
@@ -2716,3 +2716,20 @@ html,
 .mcp-token-item h3 { margin: 0 0 6px; }
 .mcp-token-item p { margin: 6px 0; }
 @media (max-width: 640px) { .mcp-token-form { grid-template-columns: 1fr; } }
+
+/* Dim the person card, keeping connection paths and layout intact. */
+.f3.dim-deceased-people .card-deceased { opacity: 0.55; }
+.f3.dim-deceased-people .card-deceased:hover,
+.f3.dim-deceased-people .card-deceased.card-selected,
+.f3.dim-deceased-people .card-deceased:focus-within { opacity: 1; }
+
+:is(.person-editor-panel, .create-person-dialog) .person-death-legend { width: 100%; padding: 0; }
+:is(.person-editor-panel, .create-person-dialog) .person-details-group .person-death-toggle { position: relative; display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: 12px; margin: 0; color: var(--gf-text); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.person-death-toggle::before { content: ""; order: 1; height: 1px; flex: 1; background: var(--gf-line); }
+:is(.person-editor-panel, .create-person-dialog) .person-death-toggle input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; }
+.person-death-switch { position: relative; order: 2; width: 40px; height: 22px; flex: 0 0 40px; border: 1px solid var(--gf-line); border-radius: 999px; background: var(--gf-raised); }
+.person-death-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--gf-muted); }
+.person-death-toggle input:checked + .person-death-switch { background: var(--gf-accent); border-color: var(--gf-accent); }
+.person-death-toggle input:checked + .person-death-switch::after { left: 20px; background: #182019; }
+.person-death-toggle input:focus-visible + .person-death-switch { outline: 2px solid var(--gf-text); outline-offset: 3px; }
+.person-death-fields { display: grid; gap: 16px; }

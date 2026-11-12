@@ -92,7 +92,7 @@ function shortestKinshipPath(families: ObservableFamily[], start: string, end: s
 /** Keep old card coordinates and untouched family paths. Only relations added,
  * removed or connected to a moved family block are rebuilt. */
 export function calculateIncrementalRelationLayout(before: Data, after: Data, previous: LayoutTreeDto,
-  budgetMs = ROUTE_BUDGET_MS):
+  budgetMs = ROUTE_BUDGET_MS, refineFamilies = false):
   { tree: LayoutTreeDto; tier: 'route' | 'family' | 'kinship' } | null {
   const previousIds = new Set(previous.nodes.map(node => node.personId));
   if (previousIds.size !== after.length || after.some(person => !previousIds.has(person.id))) return null;
@@ -107,8 +107,24 @@ export function calculateIncrementalRelationLayout(before: Data, after: Data, pr
     family: linkFamily(link), kind: link.kind || '', child: link.kind === 'child' && typeof link.target === 'string' ? link.target : undefined,
     status: link.status, person_ids: link.person_ids || [], points: (link.d as Point[]).map(point => [...point] as Point), id: link.id, old: link,
   }));
-  if (oldRoutes.some(route => !route.family || route.points.length < 2)) return null;
+  // A bus has zero width when the only child is directly below its parent.
+  // Point simplification represents that valid junction with a single point.
+  if (oldRoutes.some(route => !route.family ||
+    (route.points.length < 2 && !(route.kind === 'bus' && route.points.length === 1)))) return null;
   const baseline = countPathCrossings(oldRoutes);
+  // An unrelated, pre-existing collision must not block an otherwise safe edit.
+  // Match the exact old link, segment and card position, rather than allowing a
+  // collision count that could hide a new collision elsewhere.
+  type CardCollision = { path: Route; index: number; node: { id: string; x: number; y: number } };
+  const collisionKey = ({ path, index, node }: CardCollision) => JSON.stringify([
+    path.old?.id, path.points[index], path.points[index + 1], node.id, node.x, node.y,
+  ]);
+  const baselineCollisions = new Set((findCardPathCollisions(oldRoutes,
+    previous.nodes.map(node => ({ id: node.personId, x: node.x, y: node.y })), BOX_W, BOX_H) as CardCollision[])
+    .map(collisionKey));
+  const hasNewCollisions = (routes: Route[], nodes: { id: string; x: number; y: number }[]) =>
+    (findCardPathCollisions(routes, nodes, BOX_W, BOX_H) as CardCollision[])
+      .some(hit => !hit.path.old || !baselineCollisions.has(collisionKey(hit)));
   const changedPeople = new Set<string>();
   for (const id of changed) for (const personId of [...(oldById.get(id)?.spouses || []), ...(oldById.get(id)?.children || []),
     ...(newById.get(id)?.spouses || []), ...(newById.get(id)?.children || [])]) changedPeople.add(personId);
@@ -193,7 +209,7 @@ export function calculateIncrementalRelationLayout(before: Data, after: Data, pr
           const original = route.points;
           const crossingCount = countPathCrossings(routes);
           route.points = removeRedundantPoints([...original.slice(0, i + 1), ...original.slice(j)]);
-          if (!findCardPathCollisions(routes, cardNodes, BOX_W, BOX_H).length &&
+          if (!hasNewCollisions(routes, cardNodes) &&
             countPathCrossings(routes) <= crossingCount && routeLength([route]) < routeLength([{ ...route, points: original }])) {
             shortened = true;
             break;
@@ -203,7 +219,7 @@ export function calculateIncrementalRelationLayout(before: Data, after: Data, pr
         if (shortened) i = 0;
       }
     }
-    if (findCardPathCollisions(routes, cardNodes, BOX_W, BOX_H).length ||
+    if (hasNewCollisions(routes, cardNodes) ||
       routes.some(route => route.points.some(point => point[0] < 0 || point[1] < 0))) return null;
     const crossingCount = countPathCrossings(routes);
     const links: Link[] = routes.map((route, index) => route.old
@@ -229,14 +245,32 @@ export function calculateIncrementalRelationLayout(before: Data, after: Data, pr
 
   const better = (a: NonNullable<ReturnType<typeof attempt>>, b: NonNullable<ReturnType<typeof attempt>>) =>
     a.crossings < b.crossings || (a.crossings === b.crossings &&
-      (a.bends < b.bends || (a.bends === b.bends && a.length + a.movement < b.length + b.movement)));
+      (a.bends < b.bends || (a.bends === b.bends && a.length + a.movement * (refineFamilies ? .25 : 1)
+        < b.length + b.movement * (refineFamilies ? .25 : 1))));
   const direct = attempt([], 0, 'route');
-  if (direct && direct.crossings <= baseline && direct.bends === 0)
+  if (!refineFamilies && direct && direct.crossings <= baseline && direct.bends === 0)
     return { tree: direct.tree, tier: direct.tier };
   const top = performance.now() < deadline ? attempt([], 0, 'route', 'top') : null;
   const around = performance.now() < deadline ? attempt([], 0, 'route', 'outer') : null;
   const fixed = [direct, top, around].filter((result): result is NonNullable<typeof direct> => Boolean(result))
     .reduce<NonNullable<typeof direct> | null>((best, result) => !best || better(result, best) ? result : best, null);
+  if (refineFamilies && fixed) {
+    // Search only the old partner blocks touched by this edit. Rebuild all
+    // incident family routes for each candidate; unrelated cards stay fixed.
+    // Keep a safe baseline, including when the short search runs out of time.
+    let best = fixed;
+    const refinementDeadline = Math.min(deadline, performance.now() + 120);
+    const blocks = groups.filter(block => block.some(id => changedPeople.has(id)));
+    for (const block of blocks) {
+      for (const dx of [-106, 106, -212, 212, -424, 424]) {
+        if (performance.now() >= refinementDeadline) break;
+        const trial = attempt(block, dx, 'family');
+        if (trial && better(trial, best)) best = trial;
+      }
+      if (performance.now() >= refinementDeadline) break;
+    }
+    return { tree: best.tree, tier: best.tier };
+  }
   if (fixed && fixed.crossings <= baseline) return { tree: fixed.tree, tier: fixed.tier };
   if (performance.now() >= deadline && fixed) return { tree: fixed.tree, tier: fixed.tier };
   const step = 212;

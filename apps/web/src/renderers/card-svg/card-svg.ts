@@ -6,6 +6,7 @@ import {plusIcon} from "../icons"
 import { TreeDatum } from "../../types/treeData"
 import { CardDim } from "./templates"
 import { Store } from "../../types/store"
+import { isPersonDeceased } from "../../utils/person-life-status"
 
 // todo: remove store from props
 interface CardSvgProps {
@@ -27,10 +28,10 @@ export default function CardSvg(props: CardSvgProps) {
   setupCardSvgDefs(props.svg, props.card_dim)
 
   return function (this: HTMLElement, d: TreeDatum) {
-    const gender_class = d.data.data.gender === 'M' ? 'card-male' : d.data.data.gender === 'F' ? 'card-female' : 'card-genderless'
+    const gender_class = d.data.data.gender === 'M' ? 'card-male' : d.data.data.gender === 'F' ? 'card-female' : d.data.data.gender === 'NB' || d.data.data.gender === 'O' ? 'card-other' : 'card-genderless'
     const card_dim = props.card_dim
 
-    const card = d3.create('svg:g').attr('class', `card ${gender_class}`).attr('transform', `translate(${[-card_dim.w / 2, -card_dim.h / 2]})`)
+    const card = d3.create('svg:g').attr('class', `card ${gender_class}${isPersonDeceased(d.data) ? ' card-deceased' : ''}`).attr('transform', `translate(${[-card_dim.w / 2, -card_dim.h / 2]})`)
     card.append('g').attr('class', 'card-inner').attr('clip-path', 'url(#card_clip)')
 
     this.innerHTML = ''

@@ -68,7 +68,7 @@ export const treeRouter = router({
         id: z.string().min(1),
         expectedRevision: z.number().int().nonnegative(),
         title: z.string().trim().min(1).max(160).optional(),
-        operation: z.enum(["update_tree", "update_person"]).optional(),
+        operation: z.enum(["update_tree", "update_person", "create_person", "delete_person"]).optional(),
         data: canonicalDocument,
     }))
         .mutation(async ({ ctx, input }) => {

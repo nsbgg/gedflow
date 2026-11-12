@@ -1,3 +1,5 @@
+import type { Gender } from "@gedflow/api/domain/gender";
+
 export type GenealogyRelationType =
   | 'partner'
   | 'parent-child'
@@ -24,7 +26,7 @@ export interface GenealogyRelation {
 export interface Datum {
   id: string;
   data: {
-    gender: 'M' | 'F' | 'U';
+    gender: Gender;
     [key: string]: any;
   };
   rels: {

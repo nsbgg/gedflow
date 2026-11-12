@@ -1,5 +1,6 @@
 import { getLinkRelOptions } from "../store/add-existing-rel"
 import { submitFormData } from "../store/edit"
+import { genderValues, genderLabels } from "@gedflow/api/domain/gender"
 import { Data, Datum } from "../types/data"
 import {
   FormCreatorSetupProps,
@@ -102,7 +103,7 @@ export function formCreatorSetup({
       label: 'Gender',
       initial_value: datum.data.gender,
       disabled: false,
-      options: [{value: 'M', label: 'Male'}, {value: 'F', label: 'Female'}]
+      options: genderValues.map(value => ({value, label: genderLabels[value]}))
     }
   }
 

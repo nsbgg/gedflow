@@ -5,6 +5,7 @@ import { treeChange } from "@gedflow/db/schema/mcp";
 import { and, desc, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { genderSchema } from "../domain/gender";
 import { canonicalDocument, validateDocumentReferences, type CanonicalDocument } from "./tree-document";
 import { syncNormalizedTree } from "./tree-storage";
 import { recordTreeHistory, type HistoryActor } from "./tree-history";
@@ -15,7 +16,7 @@ export const editBase = {
 };
 const personFields = {
     name: z.string().trim().min(1).max(300),
-    gender: z.enum(["M", "F", "U"]),
+    gender: genderSchema,
     isLiving: z.boolean(),
     notes: z.array(z.string().max(20000)).max(100),
 };

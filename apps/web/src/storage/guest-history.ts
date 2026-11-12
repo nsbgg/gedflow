@@ -1,6 +1,7 @@
 import type { Data } from "../types/data";
 import type { HistoryDifference, TreeHistoryDetail, TreeHistoryList, TreeHistoryPreview } from "../auth/tree-api";
 import { loadGuestTree, saveGuestTree, type GuestHistoryRecord } from "./guest-tree";
+import { getInitialMainId } from "../utils/import-layout";
 
 function differences(before: Data, after: Data): HistoryDifference[] {
   const result: HistoryDifference[] = [];
@@ -84,5 +85,6 @@ export async function applyGuestHistory(preview: TreeHistoryPreview) {
   if (!entry) throw new Error("This guest revision is no longer available.");
   if (preview.mode === "undo" && entry.revision !== currentRevision) throw new Error("Only the latest guest change can be undone.");
   const target = preview.mode === "undo" ? entry.before : entry.after;
-  await saveGuestTree(target, record.mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision");
+  const mainId = target.some(person => person.id === record.mainId) ? record.mainId : getInitialMainId(target);
+  await saveGuestTree(target, mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision");
 }

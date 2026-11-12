@@ -4,7 +4,7 @@ import { describeHistoryDifferences } from "../utils/history-summary";
 import { applyTreeHistory, getTreeHistory, listTreeHistory, previewTreeHistory,
   type HistoryDifference, type TreeHistoryDetail, type TreeHistoryEntry, type TreeHistoryPreview } from "../auth/tree-api";
 
-const operations: Record<string, string> = { create_tree: "Tree created", update_tree: "Tree edited", create_person: "Person added", update_person: "Person edited",
+const operations: Record<string, string> = { create_tree: "Tree created", update_tree: "Tree edited", create_person: "Person added", update_person: "Person edited", delete_person: "Person deleted",
   create_relationship: "Relationship added", update_relationship: "Relationship edited", restore_revision: "Earlier version restored", undo_change: "Change undone", baseline: "Existing state" };
 function Differences({ differences }: { differences: HistoryDifference[] }) {
   const [visible, setVisible] = useState(30);
