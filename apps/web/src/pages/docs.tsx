@@ -257,6 +257,23 @@ bun install`}</code></pre>
     <h2>Configure your deployment</h2>
     <p>Deploy the web app and API server, configure the API database and authentication URL, then set the web app’s <code>VITE_SERVER_URL</code> to the public API origin. Use HTTPS for public deployments and keep database and authentication secrets on the server.</p>
     <p>Apply the database schema or migrations before opening the instance to users. The repository README documents local development setup; deployment providers may require their own build and process configuration.</p>
+    <h2>Account email delivery</h2>
+    <p>Choose SMTP or an HTTP delivery endpoint to send verification emails, password resets, and confirmed email changes. Credentials belong in the API server environment.</p>
+    <h3>SMTP with Plesk</h3>
+    <p>Use the outgoing mail server shown in Plesk, your complete email address as the username, and your mailbox password.</p>
+    <pre className="docs-code"><code>{`GEDFLOW_EMAIL_FROM=accounts@example.com
+GEDFLOW_SMTP_HOST=mail.example.com
+GEDFLOW_SMTP_PORT=587
+GEDFLOW_SMTP_SECURITY=starttls
+GEDFLOW_SMTP_USER=accounts@example.com
+GEDFLOW_SMTP_PASSWORD="replace-with-your-mailbox-password"`}</code></pre>
+    <p>Replace the example hostname and credentials with your mailbox settings. Port 587 uses STARTTLS and must be enabled in Plesk. For port 465, set security to <code>tls</code>. Use a hostname with a valid TLS certificate and leave <code>GEDFLOW_EMAIL_ENDPOINT</code> unset.</p>
+    <h3>HTTP delivery endpoint</h3>
+    <p>For HTTP delivery, leave all <code>GEDFLOW_SMTP_*</code> variables unset and configure <code>GEDFLOW_EMAIL_ENDPOINT</code> and <code>GEDFLOW_EMAIL_FROM</code>. <code>GEDFLOW_EMAIL_API_KEY</code> optionally supplies a bearer credential. The endpoint accepts a JSON POST with <code>from</code>, <code>to</code>, <code>subject</code>, <code>text</code>, and <code>html</code>; any 2xx response means accepted. Production endpoints must use HTTPS.</p>
+    <p>Set <code>GEDFLOW_EMAIL_REQUIRE_VERIFICATION=true</code> only after delivery works to require verification before sign-in. It defaults to false so existing accounts remain accessible. Without email configuration, normal sign-in still works and email-dependent actions are unavailable. Restart the API after changing these settings.</p>
+    <p>Users can resend verification from Account and request password-reset links through Forgot password. Links expire after one hour. Reset links work once, and resetting a password revokes existing sessions. Changing an email address keeps the old address active until the new one is confirmed. The repository guide <code>docs/email.md</code> describes the endpoint contract and deployment checks.</p>
+    <h2>Account security</h2>
+    <p>Account security includes password changes, authenticator-based two-factor authentication with recovery codes, and passkeys. Apply the new authentication migrations before starting the updated API. Passkeys use the web origin configured in <code>CORS_ORIGIN</code> and require HTTPS or localhost. Keep <code>BETTER_AUTH_SECRET</code> stable because it protects authenticator secrets and recovery codes. The repository guide <code>docs/account-security.md</code> covers setup and deployment.</p>
     <h2>Use MCP on your instance</h2>
     <p>Each instance exposes MCP at <code>/mcp</code> on its API server. Create account-scoped tokens in <strong>Account → MCP connections</strong>. See the <Link to="/docs/mcp">MCP connection guide</Link> for client setup and token permissions.</p>
     <p>GedFlow is open source and self-hostable. Review the repository’s license and notices when deploying or modifying the software.</p>

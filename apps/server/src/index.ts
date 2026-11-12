@@ -1,7 +1,7 @@
 import { consumeRequestBudget } from '@gedflow/api/services/request-limit';
 import { createContext } from "@gedflow/api/context";
 import { appRouter } from "@gedflow/api/routers/index";
-import { auth } from "@gedflow/auth";
+import { auth, authCapabilities } from "@gedflow/auth";
 import { env } from "@gedflow/env/server";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { toNodeHandler } from "../node_modules/better-auth/dist/integrations/node.mjs";
@@ -9,6 +9,7 @@ import cors from "cors";
 import express from "express";
 import { attachLayoutWebSocketServer } from "./layout-websocket";
 import { attachMcpServer } from "./mcp-server";
+import { setAuthClientIp } from './auth-client-ip';
 
 const app = express();
 app.use((req, res, next) => {
@@ -17,6 +18,9 @@ app.use((req, res, next) => {
   catch { res.status(429).json({ error: { message: 'Too many requests. Please try again shortly.' } }); return; }
   next();
 });
+if (env.GEDFLOW_TRUSTED_PROXIES) {
+  app.set('trust proxy', env.GEDFLOW_TRUSTED_PROXIES.split(',').map(value => value.trim()).filter(Boolean));
+}
 
 app.use(
   cors({
@@ -27,11 +31,15 @@ app.use(
   }),
 );
 
-app.all("/api/auth{/*path}", toNodeHandler(auth));
+app.get('/api/auth-capabilities', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(authCapabilities);
+});
+app.all("/api/auth{/*path}", setAuthClientIp, toNodeHandler(auth));
 attachMcpServer(app);
 
 app.use("/trpc", (req, res, next) => {
-  if(req.path.includes("mcpTokens.") || req.path.startsWith("/tree.")) res.setHeader("Cache-Control", "no-store");
+  if(req.path.includes("mcpTokens.") || req.path.startsWith("/tree.") || req.path.startsWith('/account.')) res.setHeader("Cache-Control", "no-store");
   if (req.headers.origin && req.headers.origin !== env.CORS_ORIGIN) { res.status(403).end(); return; }
   next();
 });

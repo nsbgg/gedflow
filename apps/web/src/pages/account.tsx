@@ -2,10 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { authClient } from "../auth/client";
+import { useAuthCapabilities } from '../auth/capabilities';
 import { AccountAvatar } from "../components/account-avatar";
 import { GedFlowToast } from "../components/gedflow-toast";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { McpConnections } from "../components/mcp-connections";
+import { AccountAccessLayout } from '../components/account-access-layout';
+import { AccountSecurity } from '../components/account-security';
+import { AccountData } from '../components/account-data';
+import { PasskeySignIn } from '../components/passkey-sign-in';
 import { deleteAccountTree, listAccountTrees, type AccountTree } from "../auth/tree-api";
 
 function formatUpdatedAt(value: string | Date) {
@@ -22,6 +27,7 @@ export default function AccountPage() {
     return returnTo === "/editor" ? "/editor" : "/";
   });
   const session = authClient.useSession();
+  const capabilities = useAuthCapabilities();
   const sessionUsername = (session.data?.user as { username?: string | null } | undefined)?.username ?? "";
   const [profileDraft, setProfileDraft] = useState({ name: session.data?.user?.name ?? "", email: session.data?.user?.email ?? "", username: sessionUsername });
   const [editingProfileFields, setEditingProfileFields] = useState<Set<"name" | "email" | "username">>(() => new Set());
@@ -125,11 +131,17 @@ export default function AccountPage() {
         ? loginIdentifier.includes("@")
           ? await authClient.signIn.email({ email: loginIdentifier, password: authPassword })
           : await authClient.signIn.username({ username: loginIdentifier.toLowerCase(), password: authPassword })
-        : await authClient.signUp.email({ name: authName.trim() || authUsername.trim(), username: authUsername.trim().toLowerCase(), email: authEmail, password: authPassword });
+        : await authClient.signUp.email({ name: authName.trim() || authUsername.trim(), username: authUsername.trim().toLowerCase(), email: authEmail, password: authPassword, callbackURL: `${window.location.origin}/account` });
+      if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+        setAuthMessage('Verify your email address before signing in. Enter your email address to request a new verification email.');
+        return;
+      }
       if (result.error) throw new Error(result.error.message || "Authentication failed");
+      if (result.data && 'twoFactorRedirect' in result.data && result.data.twoFactorRedirect) return;
       setAuthPassword("");
       setAuthPasswordConfirmation("");
-      setAuthMessage(authMode === "sign-in" ? "Signed in." : "Account created.");
+      setAuthMessage(authMode === "sign-in" ? "Signed in." : capabilities?.requireEmailVerification
+        ? "Account created. Verify your email address before signing in." : "Account created.");
     } catch (error: unknown) {
       console.error("Account authentication failed", error);
       setAuthMessage("We couldn't sign you in. Check your details and try again.");
@@ -146,7 +158,11 @@ export default function AccountPage() {
   }
 
   async function saveProfileField(field: "name" | "email" | "username") {
-    const value = profileDraft[field].trim();
+    const value = field === 'email' ? profileDraft[field].trim().toLowerCase() : profileDraft[field].trim();
+    if (field === 'email' && value === session.data?.user?.email.toLowerCase()) {
+      cancelProfileField(field);
+      return;
+    }
     if (field === "name" && (!value || value.length > 80)) {
       setProfileMessage("Enter a name between 1 and 80 characters.");
       return;
@@ -160,17 +176,22 @@ export default function AccountPage() {
       return;
     }
     if (field === "email" && value !== session.data?.user?.email) {
-      setProfileMessage("Email changes need a verification code. Email verification is not configured yet, so your email was not changed.");
-      return;
+      if (!capabilities?.emailChange) {
+        setProfileMessage("Email verification is not configured on this instance, so your email was not changed.");
+        return;
+      }
     }
     setProfileBusy(true);
     setProfileMessage(null);
     try {
-      const result = await authClient.updateUser(field === "username" ? { username: value.toLowerCase() } : { name: value });
+      const result = field === 'email'
+        ? await authClient.changeEmail({ newEmail: value, callbackURL: `${window.location.origin}/account` })
+        : await authClient.updateUser(field === "username" ? { username: value.toLowerCase() } : { name: value });
       if (result.error) throw new Error(result.error.message || "Profile field could not be saved");
       await session.refetch();
       setEditingProfileFields((current) => { const next = new Set(current); next.delete(field); return next; });
-      setProfileMessage(`${field === "name" ? "Name" : field === "username" ? "Username" : "Email"} saved.`);
+      setProfileMessage(field === 'email' ? 'Check your new email address to confirm the change. Your current email stays active until then.'
+        : `${field === "name" ? "Name" : "Username"} saved.`);
     } catch (error: unknown) {
       console.error("Account setting could not be saved", error);
       setProfileMessage(field === "username" ? "That username could not be saved. It may already be in use." : "That account setting could not be saved.");
@@ -179,19 +200,25 @@ export default function AccountPage() {
     }
   }
 
+  async function sendVerification() {
+    if (profileBusy) return;
+    const report = session.data?.user ? setProfileMessage : setAuthMessage;
+    const email = session.data?.user?.email || authEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { report('Enter your email address to request a verification email.'); return; }
+    setProfileBusy(true);
+    try {
+      const result = await authClient.sendVerificationEmail({ email, callbackURL: `${window.location.origin}/account` });
+      if (result.error) throw new Error('Email delivery failed');
+      report('If this address needs verification, a new email has been sent. Check your inbox and spam folder.');
+    } catch { report('The verification email could not be sent. Please try again later.'); }
+    finally { setProfileBusy(false); }
+  }
+
   if (!session.data?.user) {
     return (
-      <main className="account-page">
-        <section className="account-page-card account-page-empty">
-          <div className="account-empty-heading">
-            <button type="button" className="account-back-button" onClick={() => void navigate({ to: accountReturnTo })} aria-label="Back" title="Back"><ArrowLeft aria-hidden="true" /></button>
-            <div>
-              <span className="account-page-eyebrow">GedFlow</span>
-              <h1>Account</h1>
-            </div>
-          </div>
-          <p>Sign in to manage your account and family trees.</p>
-          <p className="account-page-muted">If your account predates usernames, sign in with your email once, then set a username in account settings.</p>
+      <AccountAccessLayout title={authMode === 'sign-in' ? 'Welcome back' : 'Create your account'}
+        description={authMode === 'sign-in' ? 'Sign in to pick up your family story.' : 'Save your family trees and keep your family story together.'}
+        backHref={accountReturnTo} backLabel="Back to GedFlow">
           <form className="account-page-auth-form" onSubmit={(event) => void submitAccount(event)}>
             {authMode === "sign-up" && <label className="account-auth-field">Name<input value={authName} onChange={(event) => setAuthName(event.target.value)} autoComplete="name" /></label>}
             {authMode === "sign-up" && <label className="account-auth-field">Username<input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={30} required /></label>}
@@ -201,9 +228,11 @@ export default function AccountPage() {
             <button type="submit" className="control-button control-button-lime" disabled={authBusy}>{authBusy ? "Please waitâ€¦" : authMode === "sign-in" ? "Sign in" : "Create account"}</button>
             <button type="button" className="account-mode-toggle" onClick={() => { setAuthMode(authMode === "sign-in" ? "sign-up" : "sign-in"); setAuthPasswordConfirmation(""); setAuthMessage(null); }}>{authMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
           </form>
-          {authMessage && <p className="account-message" role="status">{authMessage}</p>}
-        </section>
-      </main>
+          {authMode === 'sign-in' && <a className="account-access-secondary" href="/reset-password">Forgot password?</a>}
+          {authMode === 'sign-in' && <PasskeySignIn />}
+          {capabilities?.emailVerification && authMessage?.includes('Verify your email') && <button type="button" className="control-button" disabled={profileBusy} onClick={() => void sendVerification()}>Resend verification email</button>}
+          {authMessage && <p className="account-access-notice" role="status">{authMessage}</p>}
+      </AccountAccessLayout>
     );
   }
 
@@ -224,7 +253,7 @@ export default function AccountPage() {
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="5" height="14" rx="1" /><path d="M13 7h7M13 12h7M13 17h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
             </button>
           </div>
-          <button type="button" className="account-signout-button account-icon-button" onClick={() => void authClient.signOut()} aria-label="Sign out" title="Sign out">
+          <button type="button" className="account-signout-button account-icon-button" onClick={() => { setAuthMode('sign-in'); void authClient.signOut(); }} aria-label="Sign out" title="Sign out">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M14 8l4 4-4 4M8 12h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
         </div>
@@ -235,8 +264,10 @@ export default function AccountPage() {
           <span className="account-page-eyebrow">Account menu</span>
           <nav>
             <button type="button" onClick={() => selectAccountSection("account-settings")}>Profile</button>
+            <button type="button" onClick={() => selectAccountSection("account-security")}>Security</button>
             <button type="button" onClick={() => selectAccountSection("account-trees")}>Family trees</button>
             <button type="button" onClick={() => selectAccountSection("account-mcp")}>MCP connections</button>
+            <button type="button" onClick={() => selectAccountSection('account-data')}>Your data</button>
           </nav>
         </aside>
 
@@ -280,6 +311,8 @@ export default function AccountPage() {
               </div>;
             })}
           </dl>
+          <p className="account-page-muted">{session.data.user.emailVerified ? 'Email address verified.' : 'Email address not verified.'}</p>
+          {!session.data.user.emailVerified && capabilities?.emailVerification && <button type="button" className="control-button" disabled={profileBusy} onClick={() => void sendVerification()}>Send verification email</button>}
         </section>
 
         <section id="account-trees" className="account-page-card account-trees-card">
@@ -311,10 +344,12 @@ export default function AccountPage() {
             ))}
           </div>
         </section>
+        <AccountSecurity key={`security-${session.data.user.id}`} userId={session.data.user.id} twoFactorEnabled={session.data.user.twoFactorEnabled === true} onUpdate={() => session.refetch()} />
         <McpConnections key={session.data.user.id} />
+        <AccountData key={`data-${session.data.user.id}`} />
         </div>
       </div>
-      {profileMessage && <GedFlowToast kind={profileMessage.includes("could not") || profileMessage.includes("valid") || profileMessage.includes("Use 3") || profileMessage.includes("verification") ? "error" : "success"} message={profileMessage} />}
+      {profileMessage && <GedFlowToast kind={profileMessage.includes("could not") || profileMessage.includes("valid") || profileMessage.includes("Use 3") || profileMessage.includes("not configured") ? "error" : "success"} message={profileMessage} />}
       <ConfirmDialog
         open={treeToDelete !== null}
         title={treeToDelete ? `Delete \u201C${treeToDelete.title}\u201D?` : "Delete family tree?"}

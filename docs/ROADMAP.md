@@ -35,7 +35,11 @@ Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig i
   gelöschte Personen sind über den Verlauf wiederherstellbar.
 - **Punkt 7 – Umgesetzt:** weiteren GEDCOM-/GedFlow-Baum ergänzend importieren,
   getrennte Komponenten gemeinsam anzeigen und über Beziehungen verknüpfen.
-- Nächster Funktionsblock: konfigurierbarer E-Mail-Versand (Punkt 8).
+- **Punkt 8 – Umgesetzt:** konfigurierbarer SMTP-/HTTP-Versand für Verifikation,
+  Passwort-Reset und bestätigte E-Mail-Änderungen. Siehe [E-Mail-Einrichtung](email.md).
+- **Punkt 9 – Umgesetzt:** Profil, Passwort/2FA/Passkeys, Kontoexport und bestätigte
+  Kontolöschung. Siehe [Kontodaten](account-data.md).
+- Nächster Funktionsblock: Teilen und Zusammenarbeit (Punkt 10).
 
 ## Produktumfang
 
@@ -110,15 +114,30 @@ Der ergänzende Import lässt sich als eine Änderung im Verlauf rückgängig ma
 Positionierung und Historie der zweiten Datei werden beim Ergänzen nicht übernommen;
 beim Öffnen als anderem Baum werden diese Extras weiterhin wiederhergestellt.
 
-### 8. E-Mail-Endpunkt konfigurieren — Offen
+### 8. E-Mail-Endpunkt konfigurieren — Umgesetzt
 
 E-Mail-Versand für Verifikation, Passwortzurücksetzung und weitere Kontoabläufe
 konfigurierbar machen. Zugangsdaten über die Serverkonfiguration verwalten.
+Vorhanden: optionaler SMTP-Versand (auch Plesk) mit E-Mail-Benutzername,
+Postfachpasswort und STARTTLS/TLS oder HTTP-Versand mit Absender, Bearer-Key, Timeout und
+konfigurierbarer Verifikationspflicht. Auth-Tokens kommen aus Better Auth;
+Reset-Links sind befristet und einmalig, ein Reset widerruft vorhandene Sitzungen.
+Account bietet Verifikation erneut senden und bestätigten E-Mail-Wechsel;
+Forgot password führt zur Reset-Seite. Ohne Konfiguration bleibt der bisherige
+Login nutzbar. Die tatsächliche Zustellung benötigt einen eingerichteten
+SMTP-Server oder E-Mail-Endpunkt; lokale Tests simulieren beide Versandwege.
 
-### 9. Vollständige Profil- und Kontoverwaltung — Teilweise umgesetzt
+### 9. Vollständige Profil- und Kontoverwaltung — Umgesetzt
 
 Profilverwaltung vervollständigen sowie Kontoexport und Kontolöschung bereitstellen.
 Vorhandene Profil-/Kontoeinstellungen bleiben die Grundlage.
+E-Mail-Änderungen mit Bestätigungslink sind bereits über Punkt 8 verfügbar;
+Passwortänderung, Authenticator-2FA mit Wiederherstellungscodes und Passkeys sind
+über Account → Security verfügbar. Account → Your data bietet einen privaten
+Kontoarchiv-Download mit eigenen Bäumen und Historie sowie die dauerhafte Löschung
+nach Passwortprüfung und Eingabe von DELETE. Sitzungen und MCP-Verbindungen werden
+widerrufen; andere Konten und lokale Gastdaten bleiben erhalten. Das Kontoarchiv
+ist kein Einzelbaum-Importformat. Siehe [Kontodaten](account-data.md).
 
 ### 10. Teilen und Zusammenarbeit — Offen
 

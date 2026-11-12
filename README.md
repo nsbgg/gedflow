@@ -15,6 +15,8 @@ This project was created with [Better-T-Stack](https://github.com/AmanVarshney01
 - **Drizzle** - TypeScript-first ORM
 - **SQLite/Turso** - Database engine
 - **Authentication** - Better-Auth
+- **Account security** - Password changes, authenticator 2FA with recovery codes, and passkey sign-in. See [Account security](docs/account-security.md).
+- **Account email** - SMTP (including Plesk mailboxes) or HTTP delivery for verification, password resets and confirmed email changes. See [Account email delivery](docs/email.md).
 - **Turborepo** - Optimized monorepo build system
 - **PWA** - Progressive Web App support
 

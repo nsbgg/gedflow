@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent, type MouseEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { PasskeySignIn } from '../components/passkey-sign-in';
 import * as L from "leaflet";
 import type { Chart } from "../core/chart";
 import { authClient } from "../auth/client";
@@ -719,11 +720,16 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         ? loginIdentifier.includes("@")
           ? await authClient.signIn.email({ email: loginIdentifier, password: accountPassword })
           : await authClient.signIn.username({ username: loginIdentifier.toLowerCase(), password: accountPassword })
-        : await authClient.signUp.email({ name: accountName.trim() || accountUsername.trim(), username: accountUsername.trim().toLowerCase(), email: accountEmail, password: accountPassword });
+        : await authClient.signUp.email({ name: accountName.trim() || accountUsername.trim(), username: accountUsername.trim().toLowerCase(), email: accountEmail, password: accountPassword, callbackURL: `${window.location.origin}/account` });
+      if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+        setAccountMessage('Verify your email address before signing in. Open Account to request a new verification email.');
+        return;
+      }
       if (result.error) throw new Error(result.error.message || "Authentication failed");
+      if (result.data && 'twoFactorRedirect' in result.data && result.data.twoFactorRedirect) return;
       setAccountPassword("");
       setAccountPasswordConfirmation("");
-      setAccountMessage(accountMode === "sign-in" ? "Signed in." : "Account created.");
+      setAccountMessage(accountMode === "sign-in" ? "Signed in." : result.data?.token ? "Account created." : 'Account created. Check your email to verify your account.');
     } catch (authError: unknown) {
       console.error("Account authentication failed", authError);
       setAccountMessage("We couldn't sign you in. Check your details and try again.");
@@ -2260,9 +2266,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
                 {accountMode === "sign-up" && <label className="account-auth-field">Confirm password<input type="password" value={accountPasswordConfirmation} onChange={(event) => setAccountPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={accountPasswordConfirmation.length > 0 && accountPassword !== accountPasswordConfirmation} /></label>}
                 <button type="submit" className="full-width-control control-button control-button-lime" disabled={accountBusy}>{accountBusy ? "Please wait…" : accountMode === "sign-in" ? "Sign in" : "Create account"}</button>
                 <button type="button" className="account-mode-toggle" onClick={() => { setAccountMode(accountMode === "sign-in" ? "sign-up" : "sign-in"); setAccountPasswordConfirmation(""); setAccountMessage(null); }}>{accountMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
+                {accountMode === 'sign-in' && <a href="/reset-password">Forgot password?</a>}
+                {accountMode === 'sign-in' && <PasskeySignIn />}
               </form>
             )}
             {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}
+            {accountMessage?.toLowerCase().includes('verif') && <a href="/account">Manage email verification</a>}
           </section>}
       </div>
 

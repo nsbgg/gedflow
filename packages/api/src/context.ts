@@ -9,6 +9,7 @@ export async function createContext(opts: CreateExpressContextOptions) {
   return {
     auth: null,
     session,
+    headers: fromNodeHeaders(opts.req.headers),
   };
 }
 

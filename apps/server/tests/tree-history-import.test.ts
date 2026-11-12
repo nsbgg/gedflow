@@ -29,7 +29,7 @@ const document = (name: string) => ({
 });
 
 beforeAll(async () => {
-  for (const file of ["0000_jazzy_the_twelve.sql", "0001_session_layout_cache.sql", "0002_mcp_tokens_and_tree_revision.sql", "0003_tree_history.sql", "0004_history_objects.sql", "0005_username_auth.sql"]) {
+  for (const file of ["0000_jazzy_the_twelve.sql", "0001_session_layout_cache.sql", "0002_mcp_tokens_and_tree_revision.sql", "0003_tree_history.sql", "0004_history_objects.sql", "0005_username_auth.sql", "0006_peaceful_betty_brant.sql", "0007_blue_chronomancer.sql", "0008_broken_the_hand.sql"]) {
     await clientDb.executeMultiple(readFileSync(new URL(`../../../packages/db/src/migrations/${file}`, import.meta.url), "utf8"));
   }
   await clientDb.execute("PRAGMA foreign_keys=ON");
