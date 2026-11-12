@@ -13,6 +13,7 @@ export type LayoutGeometryPath = {
   points: LayoutPoint[]
   sourceId?: string
   targetId?: string
+  familyId?: string
 }
 
 export type LayoutGeometry = {
@@ -27,7 +28,7 @@ function between(value: number, start: number, end: number) {
 }
 
 function strictlyBetween(value: number, start: number, end: number) {
-  return value > Math.min(start, end) + EPSILON && value < Math.max(start, end) - EPSILON
+  return value >= Math.min(start, end) - EPSILON && value <= Math.max(start, end) + EPSILON
 }
 
 function rectanglesOverlap(left: LayoutGeometryNode, right: LayoutGeometryNode) {
@@ -38,14 +39,25 @@ function rectanglesOverlap(left: LayoutGeometryNode, right: LayoutGeometryNode) 
 function properOrthogonalCrossing(a: LayoutPoint, b: LayoutPoint, c: LayoutPoint, d: LayoutPoint) {
   const aHorizontal = Math.abs(a[1] - b[1]) <= EPSILON
   const bHorizontal = Math.abs(c[1] - d[1]) <= EPSILON
-  if (aHorizontal === bHorizontal) return false
+  if (aHorizontal === bHorizontal) {
+    if (aHorizontal && Math.abs(a[1] - c[1]) <= EPSILON) {
+      const overlap = Math.min(Math.max(a[0], b[0]), Math.max(c[0], d[0])) -
+        Math.max(Math.min(a[0], b[0]), Math.min(c[0], d[0]))
+      return Math.abs(overlap) <= EPSILON
+    }
+    if (!aHorizontal && Math.abs(a[0] - c[0]) <= EPSILON) {
+      const overlap = Math.min(Math.max(a[1], b[1]), Math.max(c[1], d[1])) -
+        Math.max(Math.min(a[1], b[1]), Math.min(c[1], d[1]))
+      return Math.abs(overlap) <= EPSILON
+    }
+    return false
+  }
 
   const horizontal = aHorizontal ? [a, b] : [c, d]
   const vertical = aHorizontal ? [c, d] : [a, b]
   const x = vertical[0][0]
   const y = horizontal[0][1]
-  // Junctions and shared family channels are allowed to meet at endpoints;
-  // only an intersection through the interior of both segments is a crossing.
+  // Corner contacts count because the rendered orthogonal paths visibly meet.
   return strictlyBetween(x, horizontal[0][0], horizontal[1][0]) && strictlyBetween(y, vertical[0][1], vertical[1][1])
 }
 
@@ -89,7 +101,8 @@ export function validateLayoutGeometry(geometry: LayoutGeometry): string[] {
     for (let j = i + 1; j < geometry.paths.length; j += 1) {
       const first = geometry.paths[i]
       const second = geometry.paths[j]
-      if (first.id === second.id || (first.sourceId && first.sourceId === second.sourceId) || (first.targetId && first.targetId === second.targetId)) continue
+      if (first.id === second.id) continue
+      if (first.familyId && first.familyId === second.familyId) continue
       for (let a = 1; a < first.points.length; a += 1) {
         for (let b = 1; b < second.points.length; b += 1) {
           if (properOrthogonalCrossing(first.points[a - 1], first.points[a], second.points[b - 1], second.points[b])) {

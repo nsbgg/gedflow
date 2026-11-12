@@ -10,6 +10,7 @@ import autocomplete from "../features/autocomplete"
 import { getMaxDepth } from "../layout/handlers"
 import { calculateKinships } from "../features/kinships/calculate-kinships"
 import { getKinshipsDataStash } from "../features/kinships/kinships-data"
+import type { Tree } from "../layout/calculate-tree"
 
 import { Data, Datum } from "../types/data"
 import { Store } from "../types/store"
@@ -18,12 +19,17 @@ import cardHtml, { CardHtml } from "../core/cards/card-html"
 import cardSvg, { CardSvg } from "../core/cards/card-svg"
 import { TreeDatum } from "../types/treeData"
 import { ViewProps } from "../renderers/view"
+import { cardToMiddle } from "../handlers/view-handlers"
 
 import { KinshipInfoConfig } from "../features/kinships/calculate-kinships"
 type LinkSpouseText = ((sp1: TreeDatum, sp2: TreeDatum) => string) | null
 
-export default function createChart(cont: HTMLElement | string, data: Data) {
-  return new Chart(cont, data)
+export interface ChartOptions {
+  layoutAuthority?: "local" | "backend"
+}
+
+export default function createChart(cont: HTMLElement | string, data: Data, options: ChartOptions = {}) {
+  return new Chart(cont, data, options)
 }
 
 /**
@@ -57,7 +63,7 @@ export class Chart {
   selectedPersonId: string | null
 
 
-  constructor(cont: HTMLElement | string, data: Data) {
+  constructor(cont: HTMLElement | string, data: Data, options: ChartOptions = {}) {
     this.getCard = null
     this.transition_time = 2000
     this.linkSpouseText = null
@@ -74,7 +80,7 @@ export class Chart {
     this.svg = svg
     createNavCont(this.cont)
     const main_id = data && data.length > 0 ? data[0].id : ''
-    this.store = this.createStore(data, main_id)
+    this.store = this.createStore(data, main_id, options.layoutAuthority)
     this.setOnUpdate()
 
     this.editTreeInstance = null
@@ -83,10 +89,11 @@ export class Chart {
     return this
   }
 
-  private createStore(data: Data, main_id: Datum['id']) {
+  private createStore(data: Data, main_id: Datum['id'], layoutAuthority: ChartOptions['layoutAuthority']) {
     return createStore({
       data,
       main_id,
+      layout_authority: layoutAuthority,
       node_separation: 250,
       level_separation: 150,
       single_parent_empty_card: true,
@@ -118,6 +125,12 @@ export class Chart {
    */
   updateTree(props: ViewProps = {initial: false}) {
     this.store.updateTree(props)
+    return this
+  }
+
+  /** Render a server-computed tree without running the local positioning solver. */
+  applyComputedTree(tree: Tree, props: ViewProps = {initial: false}) {
+    this.store.setComputedTree(tree, props)
     return this
   }
 
@@ -438,6 +451,16 @@ export class Chart {
   updateMainId(id: Datum['id']) {
     this.store.updateMainId(id)
 
+    return this
+  }
+
+  /** Center an already-rendered person without recalculating the tree layout. */
+  centerPerson(id: Datum['id'], transition_time = 500) {
+    const tree = this.store.getTree()
+    const datum = tree?.data.find((person) => person.data.id === id)
+    if (!datum) return this
+
+    cardToMiddle({ datum, svg: this.svg, svg_dim: this.svg.getBoundingClientRect(), transition_time })
     return this
   }
 

@@ -8,6 +8,20 @@
       "when": 1790327345958,
       "tag": "0000_jazzy_the_twelve",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1792483200000,
+      "tag": "0001_session_layout_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1792742400000,
+      "tag": "0002_mcp_tokens_and_tree_revision",
+      "breakpoints": true
     }
   ]
 }

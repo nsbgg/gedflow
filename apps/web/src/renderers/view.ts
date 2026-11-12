@@ -16,6 +16,8 @@ export interface ViewProps {
   scale?: number
   strict_layout?: boolean
   selected_person_id?: string | null
+  /** Person cards whose geometry or relationships changed during a scoped layout refresh. */
+  redraw_person_ids?: string[]
 }
 
 export default function(tree: Tree, svg: SVGElement, Card: any, props: ViewProps = {}) {

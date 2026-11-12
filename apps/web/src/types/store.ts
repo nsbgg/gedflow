@@ -26,6 +26,8 @@ export interface StoreState extends CalculateTreeOptions {
   main_id_history?: Datum['id'][];
   tree?: Tree;
   legacy_format?: boolean;
+  /** Backend-authoritative charts must never fall back to local positioning. */
+  layout_authority?: "local" | "backend";
 
   transition_time?: TransitionTime;
   single_parent_empty_card_label?: SingleParentEmptyCardLabel;
@@ -45,6 +47,7 @@ export interface StoreState extends CalculateTreeOptions {
 export interface Store {
   state: StoreState;
   updateTree: (props?: ViewProps) => void;
+  setComputedTree: (tree: Tree, props?: ViewProps) => void;
   updateData: (data: Data) => void;
   updateMainId: (id: Datum['id']) => void;
   getMainId: () => Datum['id'];

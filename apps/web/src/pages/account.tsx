@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { authClient } from "../auth/client";
 import { AccountAvatar } from "../components/account-avatar";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { McpConnections } from "../components/mcp-connections";
 import { deleteAccountTree, listAccountTrees, type AccountTree } from "../auth/tree-api";
 import "../../style.css";
 
@@ -157,6 +158,7 @@ export default function AccountPage() {
           <nav>
             <button type="button" onClick={() => selectAccountSection("account-settings")}>Profile</button>
             <button type="button" onClick={() => selectAccountSection("account-trees")}>Family trees</button>
+            <button type="button" onClick={() => selectAccountSection("account-mcp")}>MCP connections</button>
           </nav>
         </aside>
 
@@ -204,6 +206,7 @@ export default function AccountPage() {
             ))}
           </div>
         </section>
+        <McpConnections key={session.data.user.id} />
         </div>
       </div>
       <ConfirmDialog

@@ -22,8 +22,15 @@ export default function createStore(initial_state: StoreState): Store {
     state,
     updateTree: (props?: ViewProps) => {
       if (!state.data || state.data.length === 0) return
+      if (state.layout_authority === "backend") {
+        throw new Error("Local layout calculation is disabled; request a backend layout and apply it with setComputedTree");
+      }
       state.tree = calcTree(props?.strict_layout === true);
       if (!state.main_id && state.tree) updateMainId(state.tree.main_id)
+      if (onUpdate) onUpdate(props)
+    },
+    setComputedTree: (tree: Tree, props?: ViewProps) => {
+      state.tree = tree;
       if (onUpdate) onUpdate(props)
     },
     updateData: (data: Datum[] | LegacyDatum[]) => {

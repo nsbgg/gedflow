@@ -1,4 +1,4 @@
-import type { Data, Datum } from "../types/data";
+import type { Data, Datum, GenealogyRelation } from "../types/data";
 
 function cleanName(value: unknown) {
   return String(value || "")
@@ -84,4 +84,83 @@ export function normalizeChartData(input: unknown): Data {
   }
 
   return normalizedPeople;
+}
+
+const parentChildFamilyTypes = new Set(["parent-child", "birth", "adopted", "foster", "sealing"]);
+
+/**
+ * GEDCOM family records are retained as display metadata as well as flattened
+ * rels. When an editor removes one parent-child edge, split only the affected
+ * GEDCOM family records so the layout converter cannot restore the removed
+ * parent from that metadata. Unchanged imported families keep their exact
+ * original identity and representation.
+ */
+export function reconcileRemovedParentFamilyMetadata(before: Data, after: Data, personAId: string, personBId: string): Data {
+  const beforeById = new Map(before.map(person => [person.id, person]));
+  const afterById = new Map(after.map(person => [person.id, person]));
+  const affected = new Map<string, { relation: GenealogyRelation; ids: string[] }>();
+  const relationKey = (relation: GenealogyRelation) => {
+    const ids = Array.isArray(relation.personIds) ? relation.personIds.map(String) : [];
+    return `${relation.type}|${relation.familyId || ""}|${[...ids].sort().join(",")}`;
+  };
+
+  for (const person of before) {
+    const relations = Array.isArray(person.data.relations) ? person.data.relations as GenealogyRelation[] : [];
+    for (const relation of relations) {
+      if (!relation || !parentChildFamilyTypes.has(relation.type)) continue;
+      const ids = Array.isArray(relation.personIds) ? relation.personIds.map(String) : [];
+      if (!ids.includes(personAId) || !ids.includes(personBId)) continue;
+      affected.set(relationKey(relation), { relation, ids });
+    }
+  }
+  if (!affected.size) return after;
+
+  const replacements = new Map<string, GenealogyRelation[]>();
+  for (const [key, { relation, ids }] of affected) {
+    const children = ids.filter(id => beforeById.get(id)?.rels.parents.some(parentId => ids.includes(parentId)));
+    const originalParents = ids.filter(id => !children.includes(id));
+    const groups = new Map<string, { parents: string[]; children: string[] }>();
+    for (const childId of children) {
+      const currentParents = (afterById.get(childId)?.rels.parents || []).filter(parentId => ids.includes(parentId));
+      if (!currentParents.length) continue;
+      const groupKey = [...currentParents].sort().join(",");
+      const group = groups.get(groupKey) || { parents: currentParents, children: [] };
+      group.children.push(childId);
+      groups.set(groupKey, group);
+    }
+
+    const baseFamilyId = relation.familyId || `inferred:${[...ids].sort().join(",")}`;
+    replacements.set(key, [...groups.values()].map(({ parents, children: childIds }) => {
+      const unchangedParentSet = parents.length === originalParents.length
+        && [...parents].sort().every((id, index) => id === [...originalParents].sort()[index]);
+      return {
+        ...relation,
+        familyId: unchangedParentSet ? relation.familyId : `${baseFamilyId}:edited-parents:${[...parents].sort().join(",")}`,
+        personIds: [...ids.filter(id => parents.includes(id)), ...childIds],
+      };
+    }));
+  }
+
+  return after.map(person => {
+    const currentRelations = Array.isArray(person.data.relations) ? person.data.relations as GenealogyRelation[] : [];
+    let changed = false;
+    const nextRelations: GenealogyRelation[] = [];
+    const seen = new Set<string>();
+    for (const relation of currentRelations) {
+      const key = relationKey(relation);
+      if (!replacements.has(key)) {
+        nextRelations.push(relation);
+        continue;
+      }
+      changed = true;
+      for (const replacement of replacements.get(key) || []) {
+        if (!replacement.personIds.includes(person.id)) continue;
+        const replacementKey = `${relationKey(replacement)}|${replacement.personIds.join(",")}`;
+        if (seen.has(replacementKey)) continue;
+        seen.add(replacementKey);
+        nextRelations.push(replacement);
+      }
+    }
+    return changed ? { ...person, data: { ...person.data, relations: nextRelations } } : person;
+  });
 }

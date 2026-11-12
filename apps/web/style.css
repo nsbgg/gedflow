@@ -538,7 +538,16 @@ html,
   place-items: center;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  transition: opacity 300ms ease;
+  transition: opacity 300ms linear;
+}
+
+#FamilyChart.graph-updating::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.48);
+  pointer-events: none;
 }
 
 .graph-loading-fading {
@@ -549,6 +558,12 @@ html,
   display: block;
   width: 3.5rem;
   transform: translateZ(0);
+}
+
+.graph-loading-compositor svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .graph-loading-animation {
@@ -597,6 +612,33 @@ html,
 .gedflow-toast-error { border-color: #ce7068; background: rgba(91, 42, 42, 0.96); }
 .gedflow-toast-info { border-color: #729caf; background: rgba(38, 67, 78, 0.96); }
 .gedflow-toast-warning { border-color: #d2ac5a; background: rgba(91, 72, 34, 0.96); }
+
+.debug-crossing-counter {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1200;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #ff4b4b;
+  border-radius: 0.45rem;
+  color: #fff;
+  background: rgba(112, 20, 20, 0.94);
+  box-shadow: 0 0 0.8rem rgba(255, 48, 48, 0.35);
+  font: 600 0.8rem/1.1 sans-serif;
+  pointer-events: none;
+}
+
+.family-tree-page:not(.layout-debug-enabled) .debug-crossing-counter,
+.family-tree-page:not(.layout-debug-enabled) .debug-family-junctions,
+.family-tree-page:not(.layout-debug-enabled) .debug-crossing-count {
+  display: none;
+}
+
+.family-tree-page:not(.layout-debug-enabled) .debug-crossing-point {
+  fill: #fff;
+  stroke: #292d29;
+  stroke-width: 1.5px;
+}
 
 .layout-choice-backdrop {
   position: fixed;
@@ -2246,3 +2288,15 @@ html,
   justify-content: center;
   pointer-events: none;
 }
+.mcp-connections { grid-column: 1 / -1; min-width: 0; }
+.mcp-field { display: grid; gap: 7px; font-size: 14px; min-width: 0; }
+.mcp-field input, .mcp-field select, .mcp-new-secret > input { width: 100%; min-width: 0; box-sizing: border-box; padding: 11px 12px; border: 1px solid #444; border-radius: 8px; background: #171717; color: inherit; }
+.mcp-token-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+.mcp-check { display: flex; align-items: center; gap: 8px; }
+.mcp-new-secret { display: grid; gap: 12px; padding: 16px; border: 1px solid #a9e34b; border-radius: 10px; margin: 18px 0; }
+.mcp-token-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcp-token-list { display: grid; gap: 12px; margin-top: 18px; }
+.mcp-token-item { display: flex; justify-content: space-between; align-items: start; gap: 16px; padding: 16px; border: 1px solid #393939; border-radius: 10px; overflow-wrap: anywhere; }
+.mcp-token-item h3 { margin: 0 0 6px; }
+.mcp-token-item p { margin: 6px 0; }
+@media (max-width: 640px) { .mcp-token-form { grid-template-columns: 1fr; } }

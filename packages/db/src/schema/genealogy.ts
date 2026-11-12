@@ -11,6 +11,7 @@ export const genealogyTree = sqliteTable("genealogy_tree", {
   title: text("title").notNull(),
   sourceFormat: text("source_format", { enum: ["gedcom", "json", "native"] }),
   sourceVersion: text("source_version"),
+  revision: integer("revision").default(0).notNull(),
   // Transitional document snapshot used by the first authenticated API.
   // The normalized genealogy tables remain the long-term source of truth.
   data: text("data", { mode: "json" }).$type<unknown>().default(sql`'[]'`).notNull(),
@@ -98,3 +99,23 @@ export const note = sqliteTable("genealogy_note", {
 export const importSession = sqliteTable("genealogy_import_session", {
   id: text("id").primaryKey(), treeId: text("tree_id").references(() => genealogyTree.id, { onDelete: "cascade" }), userId: text("user_id").references(() => user.id, { onDelete: "set null" }), sourceFormat: text("source_format", { enum: ["gedcom", "json"] }).notNull(), fileName: text("file_name"), sourceVersion: text("source_version"), status: text("status", { enum: ["queued", "processing", "completed", "failed"] }).notNull(), errorData: text("error_data", { mode: "json" }), rawContentKey: text("raw_content_key"), expiresAt: integer("expires_at", { mode: "timestamp_ms" }), createdAt: createdAt(), completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 }, (table) => [index("import_session_tree_idx").on(table.treeId), index("import_session_user_idx").on(table.userId)]);
+
+export const layoutSnapshot = sqliteTable("layout_snapshot", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  treeKey: text("tree_key").notNull(),
+  dataSignature: text("data_signature").notNull(),
+  settingsSignature: text("settings_signature").notNull(),
+  engineVersion: text("engine_version").notNull(),
+  layout: text("layout", { mode: "json" }).$type<unknown>().notNull(),
+  lastActivityAt: integer("last_activity_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+}, (table) => [uniqueIndex("layout_snapshot_session_tree_idx").on(table.sessionId, table.treeKey), index("layout_snapshot_expiry_idx").on(table.expiresAt)]);
+
+export const layoutPosition = sqliteTable("layout_position", {
+  snapshotId: text("snapshot_id").notNull().references(() => layoutSnapshot.id, { onDelete: "cascade" }),
+  personId: text("person_id").notNull(),
+  x: real("x").notNull(),
+  y: real("y").notNull(),
+}, (table) => [primaryKey({ columns: [table.snapshotId, table.personId] })]);

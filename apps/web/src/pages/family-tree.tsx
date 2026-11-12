@@ -5,17 +5,26 @@ import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Chart } from "../core/chart";
 import { authClient } from "../auth/client";
+import { calculateLayoutRemotely } from "../auth/layout-socket";
+import { createLayoutCacheKey, loadCachedLayout, saveCachedLayout, getLayoutCacheDataInput, stableSerializeLayoutInput } from "../auth/layout-cache-api";
 import { AccountAvatar } from "../components/account-avatar";
 import { createAccountTree, getAccountTree, updateAccountTree } from "../auth/tree-api";
 import createChart from "../core/chart";
 import type { Data, Datum } from "../types/data";
 import type { TreeDatum } from "../types/treeData";
+import { hydrateLayoutTree, type LayoutOptions } from "../layout/layout-protocol";
+import type { LayoutTreeDto, LayoutResponse } from "../layout/layout-protocol";
+import { layoutPositionsDiffer } from "../layout/layout-difference";
+import { getTopologySignature } from "../layout/topology-signature";
+import { determineRedrawScope } from "../layout/incremental-redraw";
 import { deleteGuestTree, loadGuestTree, saveGuestTree, touchGuestTree } from "../storage/guest-tree";
 import { parseGedcom } from "../utils/gedcom";
-import { getDisplayName, normalizeChartData } from "../utils/chart-data";
+import { getDisplayName, normalizeChartData, reconcileRemovedParentFamilyMetadata } from "../utils/chart-data";
+import { getChartLifecycleKey } from "../utils/chart-lifecycle";
 import { createGedflowJson, parseGedflowJson } from "../utils/gedflow-json";
 import { createGedcom } from "../utils/gedcom-export";
 import "../styles/family-chart.css";
+import loadingAnimationSvg from "../../public/gf_path_fb.svg?raw";
 import "../../style.css";
 
 type FamilyTreePageProps = {
@@ -34,6 +43,23 @@ const IMPORT_LAYOUT_LIMITS = {
   partners: getImportLayoutLimit("VITE_IMPORT_LAYOUT_MAX_PARTNERS", 3),
   connections: getImportLayoutLimit("VITE_IMPORT_LAYOUT_MAX_CONNECTIONS", 20),
 };
+
+function parseGedcomInWorker(contents: string): Promise<Data> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("../workers/gedcom-parser.worker.ts", import.meta.url), { type: "module" });
+    const cleanup = () => worker.terminate();
+    worker.onmessage = (event: MessageEvent<{ type?: string; data?: Data; message?: string }>) => {
+      cleanup();
+      if (event.data.type === "success" && event.data.data) resolve(event.data.data);
+      else reject(new Error(event.data.message || "GEDCOM parsing failed"));
+    };
+    worker.onerror = () => {
+      cleanup();
+      reject(new Error("GEDCOM parsing failed"));
+    };
+    worker.postMessage({ type: "parse", contents });
+  });
+}
 
 type PersonDraft = {
   name: string;
@@ -78,6 +104,7 @@ type ImportLayoutChoice = {
   people: number;
   maxPartners: number;
   maxConnections: number;
+  gedcomFile?: File;
   reason?: "threshold" | "detailed-failed";
 };
 
@@ -311,11 +338,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const cardRef = useRef<any>(null);
   const navigate = useNavigate();
   const [data, setData] = useState<Data>([]);
+  const chartLifecycleKey = getChartLifecycleKey(data.length);
   const [mainId, setMainId] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const selectedPersonIdRef = useRef<string | null>(null);
   const [personDraft, setPersonDraft] = useState<PersonDraft | null>(null);
   const [relationType, setRelationType] = useState<RelationType>("spouse");
   const [relationPersonId, setRelationPersonId] = useState("");
@@ -324,6 +353,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [ancestryDepth, setAncestryDepth] = useState(30);
   const [progenyDepth, setProgenyDepth] = useState(30);
   const [showAllPeople, setShowAllPeople] = useState(true);
+  const [showLayoutDebug, setShowLayoutDebug] = useState(false);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>("detailed");
   const [pendingImport, setPendingImport] = useState<ImportLayoutChoice | null>(null);
   const [locatingRoot, setLocatingRoot] = useState(false);
@@ -340,20 +370,70 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [accountMode, setAccountMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [accountMessage, setAccountMessage] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
-    const [graphUpdating, setGraphUpdating] = useState(false);
-    const [graphAnimationId, setGraphAnimationId] = useState(0);
-  const [workerAnimationAvailable, setWorkerAnimationAvailable] = useState(true);
+  const [graphUpdating, setGraphUpdating] = useState(false);
+  const [pendingLayoutUpdate, setPendingLayoutUpdate] = useState<{ result: LayoutResponse; mainId: string; cacheKey: Awaited<ReturnType<typeof createLayoutCacheKey>> } | null>(null);
+  const [graphAnimationId, setGraphAnimationId] = useState(0);
   const [graphLoaderFading, setGraphLoaderFading] = useState(false);
-  const loadingCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const graphUpdateStartedRef = useRef(false);
-  const graphAnimationDoneRef = useRef(false);
   const graphUpdateDoneRef = useRef(false);
+  const graphUpdateFinishedAtRef = useRef<number | null>(null);
   const graphAnimationCompletionRef = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
-  const pathWorkerRef = useRef<Worker | null>(null);
   const graphFadeTimerRef = useRef<number | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const locateRootTimerRef = useRef<number | null>(null);
+  const layoutRequestSequenceRef = useRef(0);
+  const settingsSwitchSequenceRef = useRef(0);
+  const latestLayoutRequestRef = useRef<Promise<Data | null> | null>(null);
+  const remoteMainIdRef = useRef("");
+  const remoteSettingsKeyRef = useRef("");
+  const renderedTopologySignatureRef = useRef("");
+  const renderedSettingsKeyRef = useRef("");
+  const renderedLayoutInputRef = useRef("");
+  const defaultGedcomRef = useRef<File | null>(null);
+  const activeLayoutAbortRef = useRef<AbortController | null>(null);
+  const pendingLayoutDataRef = useRef<Data | null>(null);
+  const lastLayoutResponseRef = useRef<LayoutResponse | null>(null);
+
+  function applyPendingLayoutUpdate() {
+    const pending = pendingLayoutUpdate;
+    const chart = chartRef.current;
+    if (!pending || !chart) return;
+    const computedTree = hydrateLayoutTree(pending.result.tree, pending.result.data);
+    chart.updateData(pending.result.data).updateMainId(pending.mainId).applyComputedTree(computedTree, { initial: false, tree_position: "inherit" });
+    chart.setSelectedPersonId(selectedPersonIdRef.current);
+    setData(pending.result.data);
+    remoteMainIdRef.current = pending.mainId;
+    remoteSettingsKeyRef.current = `${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+    renderedTopologySignatureRef.current = getTopologySignature(pending.result.data);
+    renderedSettingsKeyRef.current=`${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+    renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(pending.result.data,{show_all_people:true}));
+    void Promise.all([
+      saveCachedLayout(pending.cacheKey, pending.result.tree, { backend: false }),
+      createLayoutCacheKey(pending.cacheKey.treeKey, pending.result.data, currentLayoutSettings(pending.mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth))
+        .then((key) => saveCachedLayout(key, pending.result.tree)),
+    ]).catch((cacheError) => console.warn("Could not save accepted background layout", cacheError));
+    setPendingLayoutUpdate(null);
+  }
+
+  async function forceLayoutRefresh() {
+    if (!data.length || !mainId) return;
+    startGraphUpdate(false);
+    await waitForGraphPaint();
+    try {
+      await requestAndRenderLayout(data, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit");
+    } catch (layoutError) {
+      console.error("Forced layout refresh failed", layoutError);
+      showToast("error", "The layout could not be refreshed");
+    } finally { finishGraphUpdate(); }
+  }
+
+  useEffect(() => {
+    if (!pendingLayoutUpdate) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") applyPendingLayoutUpdate(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingLayoutUpdate]);
 
   async function submitAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -431,8 +511,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   function startGraphUpdate(synchronous = true) {
     if (graphUpdateStartedRef.current) return;
     graphUpdateStartedRef.current = true;
-    graphAnimationDoneRef.current = false;
     graphUpdateDoneRef.current = false;
+    graphUpdateFinishedAtRef.current = null;
     let resolveAnimation!: () => void;
     const promise = new Promise<void>((resolve) => { resolveAnimation = resolve; });
     graphAnimationCompletionRef.current = { promise, resolve: resolveAnimation };
@@ -447,13 +527,18 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   function finishGraphUpdate() {
     graphUpdateStartedRef.current = false;
     graphUpdateDoneRef.current = true;
-    pathWorkerRef.current?.postMessage({ type: "finish" });
-    if (graphAnimationDoneRef.current) finishGraphAnimation();
+    graphUpdateFinishedAtRef.current = document.querySelector<SVGSVGElement>(".graph-loading-compositor svg")?.getCurrentTime() ?? null;
   }
 
-  function finishGraphAnimation() {
-    graphAnimationDoneRef.current = true;
-    if (!graphUpdateDoneRef.current || graphLoaderFading) return;
+  function finishGraphAnimation(stopAt: "midpoint" | "complete") {
+    if (!graphUpdateDoneRef.current) {
+      if (stopAt === "complete") setGraphAnimationId((current) => current + 1);
+      return;
+    }
+    if (graphLoaderFading) return;
+    const svg = document.querySelector<SVGSVGElement>(".graph-loading-compositor svg");
+    svg?.setCurrentTime(stopAt === "midpoint" ? 1 : 2);
+    svg?.pauseAnimations();
     setGraphLoaderFading(true);
     if (graphFadeTimerRef.current !== null) window.clearTimeout(graphFadeTimerRef.current);
     graphFadeTimerRef.current = window.setTimeout(() => {
@@ -462,7 +547,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       setGraphLoaderFading(false);
       graphAnimationCompletionRef.current?.resolve();
       graphAnimationCompletionRef.current = null;
-    }, 300);
+    }, 500);
   }
 
   function waitForGraphAnimation() {
@@ -478,12 +563,16 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     if (locateRootTimerRef.current !== null) window.clearTimeout(locateRootTimerRef.current);
+    activeLayoutAbortRef.current?.abort();
   }, []);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadTree() {
+      // Wait for authentication before loading a selected account tree. Loading
+      // the sample first can leave its in-flight layout on a freshly opened tab.
+      if (accountTreeId && session.isPending) return;
       if (session.data?.user && accountTreeId) {
         try {
           const accountTree = await getAccountTree(accountTreeId);
@@ -521,9 +610,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       try {
         const response = await fetch(sourceUrl);
         if (!response.ok) throw new Error(`Could not load family tree (${response.status})`);
-        const loadedData = sourceUrl.toLowerCase().endsWith(".ged")
-          ? normalizeChartData(parseGedcom(await response.text()))
-          : normalizeChartData(await response.json());
+        let loadedData: Data;
+        if (sourceUrl.toLowerCase().endsWith(".ged")) {
+          const gedcomText = await response.text();
+          defaultGedcomRef.current = new File([gedcomText], sourceUrl.split("/").pop() || "family-tree.ged", { type: "text/plain" });
+          loadedData = normalizeChartData(parseGedcom(gedcomText));
+        } else loadedData = normalizeChartData(await response.json());
         if (!cancelled) {
           setData(loadedData);
           setMainId(getInitialMainId(loadedData));
@@ -544,44 +636,34 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       // Importing a logged-in tree changes accountTreeId while the chart is already rendered.
       // Leave the DOM intact so the data effect can update the existing chart without a reload.
     };
-  }, [accountTreeId, session.data?.user?.id, sourceUrl]);
+  }, [accountTreeId, session.data?.user?.id, session.isPending, sourceUrl]);
 
   useEffect(() => {
-    if (!graphUpdating) return;
-    const canvas = loadingCanvasRef.current;
-    if (!canvas || typeof Worker === "undefined" || typeof canvas.transferControlToOffscreen !== "function") {
-      setWorkerAnimationAvailable(false);
-      const fallbackTimer = window.setTimeout(finishGraphAnimation, 2000);
-      return () => window.clearTimeout(fallbackTimer);
-    }
+    if (!graphUpdating || graphLoaderFading) return;
+    const startedAt = performance.now();
+    let frameId = 0;
+    const checkAnimationCheckpoint = () => {
+      const svg = document.querySelector<SVGSVGElement>(".graph-loading-compositor svg");
+      const animationTime = svg?.getCurrentTime() ?? (performance.now() - startedAt) / 1000;
+      const updateIsDone = graphUpdateDoneRef.current;
 
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL("../workers/path-loader.worker.ts", import.meta.url), { type: "module" });
-      pathWorkerRef.current = worker;
-      worker.onmessage = (event: MessageEvent<{ type?: string }>) => {
-        if (event.data.type === "complete") finishGraphAnimation();
-      };
-      worker.onerror = () => {
-        setWorkerAnimationAvailable(false);
-        window.setTimeout(finishGraphAnimation, 2000);
-        pathWorkerRef.current = null;
-        worker.terminate();
-      };
-      const offscreen = canvas.transferControlToOffscreen();
-      worker.postMessage({ type: "start", canvas: offscreen }, [offscreen]);
-    } catch (animationError) {
-      console.warn("Worker path animation unavailable; using SVG fallback", animationError);
-      setWorkerAnimationAvailable(false);
-      return;
-    }
-
-    return () => {
-      worker.postMessage({ type: "stop" });
-      worker.terminate();
-      if (pathWorkerRef.current === worker) pathWorkerRef.current = null;
+      if (updateIsDone && graphUpdateFinishedAtRef.current !== null
+        && graphUpdateFinishedAtRef.current <= 1 && animationTime >= 1 && animationTime < 2) {
+        finishGraphAnimation("midpoint");
+        return;
+      }
+      if (animationTime >= 2) {
+        if (updateIsDone) finishGraphAnimation("complete");
+        else setGraphAnimationId((current) => current + 1);
+        return;
+      }
+      frameId = window.requestAnimationFrame(checkAnimationCheckpoint);
     };
-  }, [graphAnimationId, graphUpdating]);
+    frameId = window.requestAnimationFrame(checkAnimationCheckpoint);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [graphAnimationId, graphLoaderFading, graphUpdating]);
 
   useEffect(() => {
     if (!guestDataSaved) return;
@@ -653,6 +735,137 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     });
   }, [data, selectedPersonId]);
 
+  function currentLayoutSettings(nextMainId = mainId, nextMode = layoutMode, nextShowAll = showAllPeople, nextAncestry = ancestryDepth, nextProgeny = progenyDepth): LayoutOptions {
+    return {
+      main_id: nextMainId,
+      show_all_people: nextShowAll,
+      layout_mode: nextMode,
+      ancestry_depth: nextAncestry,
+      progeny_depth: nextProgeny,
+      node_separation: nextShowAll ? 212 : 250,
+      level_separation: nextShowAll ? 76 : 150,
+      fallback_to_fast: nextMode === "fast",
+    };
+  }
+
+  function applyDataWithoutRelayout(nextData: Data): boolean {
+    const chart = chartRef.current;
+    const tree = chart?.store.getTree();
+    if (!chart || !tree) return false;
+
+    chart.updateData(nextData);
+    const chartData = chart.store.getData();
+    const peopleById = new Map(chartData.map((person) => [person.id, person]));
+    for (const node of tree.data) {
+      const updatedPerson = peopleById.get(node.data.id);
+      if (updatedPerson) node.data = updatedPerson;
+    }
+    tree.data_stash = chartData;
+    chart.applyComputedTree(tree, { initial: false, tree_position: "inherit" });
+    renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(chartData,{show_all_people:true}));
+    setData(chartData);
+    return true;
+  }
+
+  function requestAndRenderLayout(
+    nextData: Data,
+    nextMainId: string,
+    nextMode = layoutMode,
+    nextShowAll = showAllPeople,
+    nextAncestry = ancestryDepth,
+    nextProgeny = progenyDepth,
+    position: "fit" | "main_to_middle" | "inherit" = "inherit",
+    gedcomFile?: File,
+    redrawBefore?: Data,
+    deferRender = false,
+  ): Promise<Data | null> {
+    const request = performLayoutRequest(nextData, nextMainId, nextMode, nextShowAll, nextAncestry, nextProgeny, position, gedcomFile, redrawBefore, deferRender);
+    latestLayoutRequestRef.current = request;
+    return request;
+  }
+
+  async function performLayoutRequest(
+    nextData: Data,
+    nextMainId: string,
+    nextMode = layoutMode,
+    nextShowAll = showAllPeople,
+    nextAncestry = ancestryDepth,
+    nextProgeny = progenyDepth,
+    position: "fit" | "main_to_middle" | "inherit" = "inherit",
+    gedcomFile?: File,
+    redrawBefore?: Data,
+    deferRender = false,
+  ): Promise<Data | null> {
+    const chart = chartRef.current;
+    if (!chart || nextData.length === 0) return null;
+    const requestSequence = ++layoutRequestSequenceRef.current;
+    lastLayoutResponseRef.current = null;
+    activeLayoutAbortRef.current?.abort();
+    const abortController = new AbortController();
+    activeLayoutAbortRef.current = abortController;
+    pendingLayoutDataRef.current = nextData;
+    const safeMainId = nextData.some(person => person.id === nextMainId) ? nextMainId : getInitialMainId(nextData);
+    const options = currentLayoutSettings(safeMainId, nextMode, nextShowAll, nextAncestry, nextProgeny);
+    const existingTree=chart.store.getTree();
+    const sameGraph=nextShowAll&&existingTree?.show_all_people&&existingTree.main_id===safeMainId
+      &&renderedSettingsKeyRef.current===`${nextMode}:${nextShowAll}:${nextAncestry}:${nextProgeny}`
+      &&renderedLayoutInputRef.current===stableSerializeLayoutInput(getLayoutCacheDataInput(nextData,options));
+    const crossingLimit=sameGraph?existingTree.debug_crossings?.length:undefined;
+    chart.setCardXSpacing(options.node_separation).setCardYSpacing(options.level_separation)
+      .setAncestryDepth(nextAncestry).setProgenyDepth(nextProgeny)
+      .setShowAllPeople(nextShowAll).setLayoutMode(nextMode);
+    let result;
+    try {
+      result = await calculateLayoutRemotely({
+        data: gedcomFile ? undefined : nextData,
+        gedcomFile,
+        options: {...options,...(crossingLimit===undefined?{}:{max_crossings:crossingLimit})},
+        signal: abortController.signal,
+      });
+    } catch (layoutError) {
+      if (requestSequence !== layoutRequestSequenceRef.current || abortController.signal.aborted) return null;
+      if (pendingLayoutDataRef.current === nextData) pendingLayoutDataRef.current = null;
+      throw layoutError;
+    } finally {
+      if (activeLayoutAbortRef.current === abortController) activeLayoutAbortRef.current = null;
+    }
+    if (requestSequence !== layoutRequestSequenceRef.current) return null;
+    if (!result.data.length || !result.tree.nodes.length || !result.tree.nodes.some(node => node.personId === safeMainId)) {
+      if (pendingLayoutDataRef.current === nextData) pendingLayoutDataRef.current = null;
+      throw new Error("The layout service returned an empty family graph");
+    }
+    lastLayoutResponseRef.current = result;
+    if (deferRender) {
+      if (pendingLayoutDataRef.current === nextData) pendingLayoutDataRef.current = null;
+      return result.data;
+    }
+    const computedTree = hydrateLayoutTree(result.tree, result.data);
+    const redrawScope = redrawBefore && nextShowAll
+      ? determineRedrawScope(redrawBefore, result.data, chart.store.getTree() || null, computedTree)
+      : null;
+    chart.updateData(result.data).updateMainId(safeMainId).applyComputedTree(computedTree, {
+      initial: false,
+      tree_position: position,
+      ...(redrawScope ? { redraw_person_ids: [...redrawScope.personIds] } : {}),
+    });
+    if (redrawScope) console.debug("Family graph redraw scope", { tier: redrawScope.tier, people: redrawScope.changedPersonCount });
+    remoteMainIdRef.current = safeMainId;
+    remoteSettingsKeyRef.current = `${nextMode}:${nextShowAll}:${nextAncestry}:${nextProgeny}`;
+    setData(result.data);
+    renderedTopologySignatureRef.current = getTopologySignature(result.data);
+    renderedSettingsKeyRef.current=`${nextMode}:${nextShowAll}:${nextAncestry}:${nextProgeny}`;
+    renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(result.data,{show_all_people:true}));
+    if (mainId !== safeMainId) setMainId(safeMainId);
+    if (pendingLayoutDataRef.current === nextData) pendingLayoutDataRef.current = null;
+    const treeKey = activeTreeStorage === "account" && accountTreeId ? `account:${accountTreeId}` : "guest:current";
+    void Promise.all([
+      createLayoutCacheKey(treeKey, nextData, options).then((key) => saveCachedLayout(key, result.tree, { backend: false })),
+      createLayoutCacheKey(treeKey, result.data, options).then((key) => saveCachedLayout(key, result.tree)),
+    ])
+      .catch((cacheError) => console.warn("Could not save session layout cache", cacheError));
+    return result.data;
+  }
+
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const cards = chartContainerRef.current?.querySelectorAll<HTMLElement>(".card[data-id]");
@@ -687,11 +900,11 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }, [data, relationPersonId, selectedPersonId]);
 
   useEffect(() => {
-    if (!chartContainerRef.current || data.length === 0) return;
+    if (!chartContainerRef.current || chartLifecycleKey === "empty") return;
 
     if (chartRef.current) return;
 
-    const chart = createChart(chartContainerRef.current, data)
+    const chart = createChart(chartContainerRef.current, data, { layoutAuthority: "backend" })
       .setTransitionTime(1000)
       .setCardXSpacing(showAllPeople ? 212 : 250)
       .setCardYSpacing(showAllPeople ? 76 : 150)
@@ -708,27 +921,117 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       : { h: 70 });
     card.setOnCardClick((event: Event, treePerson: TreeDatum) => {
       if (treePerson.data.to_add) return;
+      const nextSelectedPersonId = treePerson.data.id === selectedPersonIdRef.current ? null : treePerson.data.id;
       chartContainerRef.current?.querySelectorAll<HTMLElement>(".card-selected").forEach((selectedCard) => selectedCard.classList.remove("card-selected"));
-      (event.target as Element | null)?.closest<HTMLElement>(".card")?.classList.add("card-selected");
-      setSelectedPersonId(treePerson.data.id);
-      chart.setSelectedPersonId(treePerson.data.id);
+      if (nextSelectedPersonId) {
+        (event.target as Element | null)?.closest<HTMLElement>(".card")?.classList.add("card-selected");
+      }
+      selectedPersonIdRef.current = nextSelectedPersonId;
+      setSelectedPersonId(nextSelectedPersonId);
+      chart.setSelectedPersonId(nextSelectedPersonId);
     });
-      chart.updateMainId(mainId || getInitialMainId(data));
-    chart.updateTree({
-      initial: true,
-      tree_position: showAllPeople ? "fit" : "main_to_middle",
-    });
+    const initialMainId = mainId || getInitialMainId(data);
+    chart.updateMainId(initialMainId);
     chartRef.current = chart;
+    // Route F3's own edit/toolbar-triggered store recalculations through the
+    // same server authority used by the page controls below. This prevents
+    // lesser-used chart interactions from falling back to browser-side layout.
+    chart.store.updateTree = (props) => {
+      const liveState = chart.store.state;
+      const liveData = chart.store.getData();
+      const liveMainId = chart.store.getMainId();
+      const liveMode = liveState.layout_mode || layoutMode;
+      const liveShowAll = liveState.show_all_people ?? showAllPeople;
+      const liveAncestry = liveState.ancestry_depth ?? ancestryDepth;
+      const liveProgeny = liveState.progeny_depth ?? progenyDepth;
+      const liveTopologySignature = getTopologySignature(liveData);
+      if (liveTopologySignature === renderedTopologySignatureRef.current) {
+        const currentTree = chart.store.getTree();
+        if (currentTree) {
+          currentTree.data_stash = liveData;
+          chart.applyComputedTree(currentTree, { initial: false, tree_position: props?.tree_position || "inherit" });
+          setData(liveData);
+          void persistTree(liveData, liveMainId).catch((saveError) => console.error("Person-only edit could not be saved", saveError));
+        }
+        return;
+      }
+      startGraphUpdate(false);
+      void waitForGraphPaint().then(async () => {
+        try {
+          const laidOut = await requestAndRenderLayout(liveData, liveMainId, liveMode, liveShowAll, liveAncestry, liveProgeny, props?.tree_position || "inherit");
+          if (laidOut) await persistTree(laidOut, liveMainId);
+        } catch (layoutError) {
+          console.error("F3 edit layout request failed", layoutError);
+          setError("We couldn't update the family graph. Your previous view is still available.");
+        } finally { finishGraphUpdate(); }
+      });
+    };
+    remoteMainIdRef.current = initialMainId;
+    remoteSettingsKeyRef.current = `${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+    startGraphUpdate(false);
+    void waitForGraphPaint().then(async () => {
+      let cachedGraphShown = false;
+      try {
+        const importFile = defaultGedcomRef.current || undefined;
+        const options = currentLayoutSettings(initialMainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth);
+        const treeKey = activeTreeStorage === "account" && accountTreeId ? `account:${accountTreeId}` : "guest:current";
+        const cacheKey = await createLayoutCacheKey(treeKey, data, options);
+        let cached: LayoutTreeDto | null = null;
+        try { cached = await loadCachedLayout(cacheKey); }
+        catch (cacheError) { console.warn("Session layout cache unavailable; calculating normally", cacheError); }
+        let hasCachedLayout = false;
+        if (cached && cached.nodes.length && cached.nodes.some((node) => node.personId === initialMainId)) {
+          const cachedTree = hydrateLayoutTree(cached, data);
+          chart.updateData(data).updateMainId(initialMainId).applyComputedTree(cachedTree, { initial: true, tree_position: showAllPeople ? "fit" : "main_to_middle" });
+          renderedTopologySignatureRef.current=getTopologySignature(data);
+          renderedSettingsKeyRef.current=`${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+          renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(data,{show_all_people:true}));
+          hasCachedLayout = true;
+          cachedGraphShown = true;
+          finishGraphUpdate();
+        }
+        const laidOut = await requestAndRenderLayout(data, initialMainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth,
+          hasCachedLayout ? "inherit" : showAllPeople ? "fit" : "main_to_middle", importFile, undefined, hasCachedLayout);
+        const fresh = lastLayoutResponseRef.current;
+        if (hasCachedLayout && laidOut && fresh && cached && layoutPositionsDiffer(cached, fresh.tree)) {
+          setPendingLayoutUpdate({ result: fresh, mainId: initialMainId, cacheKey });
+        } else if (hasCachedLayout && fresh) {
+          void Promise.all([
+            saveCachedLayout(cacheKey, fresh.tree, { backend: false }),
+            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => saveCachedLayout(key, fresh.tree)),
+          ]).catch((cacheError) => console.warn("Could not refresh session layout cache", cacheError));
+        }
+        defaultGedcomRef.current = null;
+      } catch (layoutError) {
+        console.error("Initial family layout request failed", layoutError);
+        setError("We couldn't arrange this family tree. Please try again.");
+      } finally {
+        if (!cachedGraphShown) finishGraphUpdate();
+      }
+    });
 
     return () => {
       if (chartRef.current === chart) chartRef.current = null;
       chartContainerRef.current?.replaceChildren();
     };
-  }, [data.length]);
+  // Keep the chart instance alive when importing a different-sized tree; the
+  // layout response updates its data and computed tree without remounting it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartLifecycleKey]);
 
   useEffect(() => {
+    selectedPersonIdRef.current = selectedPersonId;
     chartRef.current?.setSelectedPersonId(selectedPersonId);
   }, [selectedPersonId]);
+
+  useEffect(() => {
+    // Focusing the visually-hidden checkbox can scroll the fixed-height page
+    // itself, shifting the chart out of view. Keep the viewport anchored while
+    // changing this display-only setting.
+    chartContainerRef.current
+      ?.closest<HTMLElement>(".family-tree-page")
+      ?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [showLayoutDebug]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -744,39 +1047,100 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     cardRef.current?.setCardDim(showAllPeople
       ? { w: 164, h: 54, img_w: 44, img_h: 44, img_x: 5, img_y: 0, text_x: 56, text_y: 12 }
       : { w: 220, h: 70, img_w: 60, img_h: 60, img_x: 5, img_y: 0, text_x: 75, text_y: 15 });
+    const settingsKey = `${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
+    if (settingsKey === remoteSettingsKeyRef.current) return;
+    remoteSettingsKeyRef.current = settingsKey;
+    const switchSequence = ++settingsSwitchSequenceRef.current;
+    // A previous mode's calculation must never apply after a newer toggle,
+    // particularly when the newer mode is served directly from cache.
+    layoutRequestSequenceRef.current += 1;
+    activeLayoutAbortRef.current?.abort();
+    activeLayoutAbortRef.current = null;
+    chart.setCardXSpacing(showAllPeople ? 212 : 250).setCardYSpacing(showAllPeople ? 76 : 150).setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth).setShowSiblingsOfMain(true).setShowAllPeople(showAllPeople).setLayoutMode(layoutMode);
     startGraphUpdate(false);
-    let renderFrame = 0;
-    const frame = window.requestAnimationFrame(() => {
-      // Give the browser one paint before the synchronous layout solver runs.
-      renderFrame = window.requestAnimationFrame(() => {
-        chart.setCardXSpacing(showAllPeople ? 212 : 250).setCardYSpacing(showAllPeople ? 76 : 150).setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth).setShowSiblingsOfMain(true).setShowAllPeople(showAllPeople).setLayoutMode(layoutMode).updateTree({
-          initial: false,
-          tree_position: showAllPeople ? "fit" : "main_to_middle",
-        });
-        page?.scrollTo({ top: 0, left: 0, behavior: "auto" });
-        finishGraphUpdate();
-      });
+    void waitForGraphPaint().then(async () => {
+      let cachedGraphShown = false;
+      try {
+        const nextData = pendingLayoutDataRef.current || data;
+        const options = currentLayoutSettings(mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth);
+        const treeKey = activeTreeStorage === "account" && accountTreeId ? `account:${accountTreeId}` : "guest:current";
+        const cacheKey = await createLayoutCacheKey(treeKey, nextData, options);
+        let cached: LayoutTreeDto | null = null;
+        try { cached = await loadCachedLayout(cacheKey); }
+        catch (cacheError) { console.warn("Session layout cache unavailable; calculating normally", cacheError); }
+        if (switchSequence !== settingsSwitchSequenceRef.current) return;
+
+        if (cached && cached.nodes.some((node) => node.personId === mainId)) {
+          chart.updateData(nextData).updateMainId(mainId).applyComputedTree(hydrateLayoutTree(cached, nextData), {
+            initial: false,
+            transition_time: 0,
+            // The hydrated root coordinates come from this exact cache entry.
+            // Center that cached root instead of fitting the whole tree, which
+            // can leave the root far from its expected viewport position.
+            tree_position: "main_to_middle",
+          });
+          renderedTopologySignatureRef.current=getTopologySignature(nextData);
+          renderedSettingsKeyRef.current=settingsKey;
+          renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(nextData,{show_all_people:true}));
+          cachedGraphShown = true;
+          finishGraphUpdate();
+
+          // This cache entry is keyed by the exact tree data and layout settings.
+          // Re-running the same expensive layout immediately after showing it
+          // defeats the purpose of the cache and makes view toggles feel slow.
+          // Explicit force-refresh and initial page-load revalidation remain
+          // available for cases where a fresh calculation is required.
+          return;
+        }
+
+        const laidOut = await requestAndRenderLayout(nextData, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth,
+          cachedGraphShown ? "inherit" : showAllPeople ? "fit" : "main_to_middle", undefined, undefined, cachedGraphShown);
+        const fresh = lastLayoutResponseRef.current;
+        if (cachedGraphShown && cached && laidOut && fresh && layoutPositionsDiffer(cached, fresh.tree)) {
+          setPendingLayoutUpdate({ result: fresh, mainId, cacheKey });
+        } else if (cachedGraphShown && fresh) {
+          void Promise.all([
+            saveCachedLayout(cacheKey, fresh.tree, { backend: false }),
+            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => saveCachedLayout(key, fresh.tree)),
+          ]).catch((cacheError) => console.warn("Could not refresh session layout cache", cacheError));
+        }
+      }
+      catch (layoutError) {
+        if (switchSequence !== settingsSwitchSequenceRef.current) return;
+        console.error("Family view layout request failed", layoutError);
+        setError("We couldn't update this family view. Your current view is still available.");
+      } finally {
+        if (switchSequence === settingsSwitchSequenceRef.current) {
+          page?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+          if (!cachedGraphShown) finishGraphUpdate();
+        }
+      }
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.cancelAnimationFrame(renderFrame);
-    };
-  }, [ancestryDepth, progenyDepth, showAllPeople]);
+  }, [ancestryDepth, progenyDepth, showAllPeople, layoutMode]);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || data.length === 0 || chart.store.getData() === data) return;
 
-    chart.updateData(data).updateTree({ initial: false, tree_position: "inherit" });
+    chart.updateData(data);
   }, [data]);
 
   useEffect(() => {
     if (!chartRef.current || !mainId) return;
-    chartRef.current.updateMainId(mainId).updateTree({
-      initial: false,
-      tree_position: "inherit",
+    if (mainId === remoteMainIdRef.current) return;
+    // During a GEDCOM import the chart still has the previous tree's root ID
+    // while the imported data is being laid out. Do not launch a second,
+    // stale-root request against that pending tree; it would abort the import.
+    if (pendingLayoutDataRef.current && !pendingLayoutDataRef.current.some(person => person.id === mainId)) return;
+    startGraphUpdate(false);
+    void waitForGraphPaint().then(async () => {
+      try { await requestAndRenderLayout(pendingLayoutDataRef.current || data, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit"); }
+      catch (layoutError) {
+        console.error("Root-person layout request failed", layoutError);
+        setError("We couldn't reposition the family tree. Your current view is still available.");
+      } finally { finishGraphUpdate(); }
     });
-  }, [mainId, data]);
+  }, [mainId]);
 
   const filteredPeople = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -785,17 +1149,15 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }, [data, search]);
 
   function locateRootPerson() {
-    if (locatingRoot || !chartRef.current || !mainId) return;
+    const chart = chartRef.current;
+    if (locatingRoot || !chart || !mainId) return;
     setLocatingRoot(true);
-    chartRef.current.updateMainId(mainId).updateTree({
-      initial: false,
-      tree_position: "main_to_middle",
-    });
+    chart.centerPerson(mainId, 500);
     if (locateRootTimerRef.current !== null) window.clearTimeout(locateRootTimerRef.current);
     locateRootTimerRef.current = window.setTimeout(() => {
       locateRootTimerRef.current = null;
       setLocatingRoot(false);
-    }, 1100);
+    }, 550);
   }
 
   function selectRandomPerson() {
@@ -804,29 +1166,31 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   async function updateChartDataIncrementally(updatedData: Data, loadingAlreadyStarted = false): Promise<boolean> {
-    const previousData = data;
-    const chart = chartRef.current;
+    if (getTopologySignature(updatedData) === renderedTopologySignatureRef.current) {
+      if (!applyDataWithoutRelayout(updatedData)) return false;
+      return true;
+    }
     if (!loadingAlreadyStarted) startGraphUpdate();
     await waitForGraphPaint();
-    await Promise.all([
-      new Promise<void>((resolve) => window.setTimeout(resolve, 260)),
-    ]);
     let result = false;
     try {
-      // Calculate the new graph before publishing it to React. This keeps an
-      // unsatisfiable family graph from replacing a working view.
-      if (chart) {
-        chart.updateData(updatedData).updateTree({ initial: false, tree_position: "inherit" });
+      let request = requestAndRenderLayout(updatedData, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit", undefined, data);
+      let laidOut = await request;
+      // A setting/root change may intentionally replace this request. Follow
+      // the newest queued calculation if it is laying out the same mutation.
+      for (let attempt = 0; !laidOut && attempt < 8; attempt++) {
+        await waitForGraphPaint();
+        const latestRequest = latestLayoutRequestRef.current;
+        if (!latestRequest || latestRequest === request) break;
+        request = latestRequest;
+        laidOut = await request;
       }
-      setData(updatedData);
+      if (!laidOut || getTopologySignature(laidOut) !== getTopologySignature(updatedData)) {
+        throw new Error("The family layout could not be completed");
+      }
       setError(null);
       result = true;
     } catch (updateError: unknown) {
-      try {
-        chart?.updateData(previousData).updateTree({ initial: false, tree_position: "inherit" });
-      } catch {
-        // Keep the original error visible if even the rollback cannot render.
-      }
       console.error("Family graph update failed", updateError);
       setError("We couldn't apply that relationship change. Your previous view is still available.");
     } finally {
@@ -979,7 +1343,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     startGraphUpdate();
     await waitForGraphPaint();
     const reciprocalKind = kind === "parents" ? "children" : kind === "children" ? "parents" : "spouses";
-    const updatedData = normalizeChartData(data.map((person) => {
+    let updatedData = normalizeChartData(data.map((person) => {
       if (person.id !== selectedPersonId && person.id !== relatedId) return person;
       const removeId = person.id === selectedPersonId ? relatedId : selectedPersonId;
       const relationKind = person.id === selectedPersonId ? kind : reciprocalKind;
@@ -994,6 +1358,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         },
       };
     }));
+    if (kind === "parents" || kind === "children") {
+      updatedData = reconcileRemovedParentFamilyMetadata(data, updatedData, selectedPersonId, relatedId);
+    }
     if (!await updateChartDataIncrementally(updatedData, true)) return;
     if (relationPersonId === relatedId) setRelationPersonId("");
     try {
@@ -1007,32 +1374,36 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     }
   }
 
-  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode) {
+  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode, gedcomFile?: File) {
     const previousData = data;
     const previousMainId = mainId;
-    const chart = chartRef.current;
     let keepImportChoiceOpen = false;
+    let layoutApplied = false;
+    startGraphUpdate();
+    remoteMainIdRef.current = nextMainId;
+    remoteSettingsKeyRef.current = `${nextLayoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
     try {
       setLayoutMode(nextLayoutMode);
       setError(null);
       setSearch("");
-      if (chart) {
-        chart.setLayoutMode(nextLayoutMode).updateData(importedData).updateMainId(nextMainId).updateTree({ initial: false, tree_position: "fit", strict_layout: nextLayoutMode === "detailed" });
-      }
-      setData(importedData);
-      setMainId(nextMainId);
-      await persistTree(importedData, nextMainId, "Imported family tree", Boolean(session.data?.user));
+      await waitForGraphPaint();
+      const laidOutData = await requestAndRenderLayout(importedData, nextMainId, nextLayoutMode, showAllPeople, ancestryDepth, progenyDepth, "fit", gedcomFile);
+      if (!laidOutData) throw new Error("Layout request was superseded");
+      layoutApplied = true;
+      await persistTree(laidOutData, nextMainId, "Imported family tree", Boolean(session.data?.user));
       finishGraphUpdate();
       await waitForGraphAnimation();
-      showToast("success", `Imported ${importedData.length} people`);
+      showToast("success", `Imported ${laidOutData.length} people`);
     } catch (importError: unknown) {
-      try {
-        if (chart && previousData.length) {
-          chart.updateData(previousData).updateMainId(previousMainId).updateTree({ initial: false, tree_position: "inherit" });
-        }
-      } catch (rollbackError) {
-        console.error("Family graph rollback after import failed", rollbackError);
+      setLayoutMode(layoutMode);
+      chartRef.current?.setLayoutMode(layoutMode).setShowAllPeople(showAllPeople)
+        .setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth);
+      if (layoutApplied && previousData.length) {
+        try { await requestAndRenderLayout(previousData, previousMainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit"); }
+        catch (rollbackError) { console.error("Family graph rollback after import failed", rollbackError); }
       }
+      remoteMainIdRef.current = previousMainId;
+      remoteSettingsKeyRef.current = `${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
       console.error("Family tree import failed", importError);
       if (nextLayoutMode === "detailed" && importError instanceof Error && importError.message.includes("Observable detailed layout could not solve")) {
         keepImportChoiceOpen = true;
@@ -1044,6 +1415,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           people: importedData.length,
           maxPartners: Math.max(0, ...importedData.map((person) => person.rels.spouses.length)),
           maxConnections: Math.max(0, ...importedData.map((person) => person.rels.parents.length + person.rels.spouses.length + person.rels.children.length)),
+          gedcomFile,
           reason: "detailed-failed",
         });
         return;
@@ -1062,7 +1434,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!pendingImport) return;
     const importChoice = pendingImport;
     flushSync(() => setPendingImport(null));
-    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode);
+    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.gedcomFile);
   }
 
   async function cancelPendingImport() {
@@ -1075,6 +1447,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   async function importFile(file: File | undefined) {
     if (!file) return;
     startGraphUpdate();
+    await waitForGraphPaint();
     try {
       const contents = await file.text();
       const trimmedContents = contents.replace(/^\uFEFF/, "").trim();
@@ -1089,7 +1462,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           throw new Error("The selected JSON file is invalid or uses an unsupported format.", { cause: jsonError });
         }
       } else {
-        importedData = parseGedcom(contents);
+        importedData = await parseGedcomInWorker(contents);
       }
       if (!Array.isArray(importedData) || importedData.length === 0) {
         throw new Error("The selected file does not contain any people");
@@ -1101,10 +1474,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         || maxConnections > IMPORT_LAYOUT_LIMITS.connections;
       const nextMainId = getInitialMainId(importedData);
       if (needsChoice) {
-        setPendingImport({ data: importedData, mainId: nextMainId, people: importedData.length, maxPartners, maxConnections, reason: "threshold" });
+        setPendingImport({ data: importedData, mainId: nextMainId, people: importedData.length, maxPartners, maxConnections, gedcomFile: file.name.toLowerCase().endsWith(".ged") ? file : undefined, reason: "threshold" });
+        finishGraphUpdate();
+        await waitForGraphAnimation();
         return;
       }
-      await applyImportedData(importedData, nextMainId, "detailed");
+      await applyImportedData(importedData, nextMainId, "detailed", file.name.toLowerCase().endsWith(".ged") ? file : undefined);
     } catch (importError: unknown) {
       console.error("Family tree import failed", importError);
       finishGraphUpdate();
@@ -1147,9 +1522,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   return (
-    <main className="family-tree-page">
-      <div ref={chartContainerRef} id="FamilyChart" className="f3" />
-      {graphUpdating && <div className={`graph-loading${graphLoaderFading ? " graph-loading-fading" : ""}`} role="status" aria-label="Updating family graph" aria-live="polite"><span className="graph-loading-compositor" aria-hidden="true"><canvas key={graphAnimationId} ref={loadingCanvasRef} className="graph-loading-animation-canvas" width="131" height="214" />{!workerAnimationAvailable && <img src={`/gf_path_fb.svg?run=${graphAnimationId}`} alt="" className="graph-loading-animation" />}</span></div>}
+    <main className={`family-tree-page${showLayoutDebug ? " layout-debug-enabled" : ""}`}>
+      <div ref={chartContainerRef} id="FamilyChart" className={`f3${graphUpdating ? " graph-updating" : ""}`} />
+      {graphUpdating && <div className={`graph-loading${graphLoaderFading ? " graph-loading-fading" : ""}`} role="status" aria-label="Updating family graph" aria-live="polite"><span key={graphAnimationId} className="graph-loading-compositor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: loadingAnimationSvg }} /></div>}
       {toast && <div className={`gedflow-toast gedflow-toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"} aria-live="polite"><span className="gedflow-toast-icon" aria-hidden="true">{toast.kind === "success" ? "✓" : toast.kind === "error" ? "!" : toast.kind === "warning" ? "⚠" : "i"}</span>{toast.message}</div>}
       {pendingImport && <div className="layout-choice-backdrop" role="presentation">
         <section className="layout-choice-modal" role="dialog" aria-modal="true" aria-labelledby="layout-choice-title">
@@ -1169,6 +1544,18 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </button>
           </div>
           {pendingImport.reason === "detailed-failed" && <button type="button" className="layout-choice-cancel" onClick={() => void cancelPendingImport()}>Cancel import</button>}
+        </section>
+      </div>}
+      {pendingLayoutUpdate && <div className="layout-choice-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) applyPendingLayoutUpdate(); }}>
+        <section className="layout-choice-modal" role="dialog" aria-modal="true" aria-labelledby="layout-update-title">
+          <div className="layout-choice-heading"><div>
+            <strong id="layout-update-title">A new family layout is ready</strong>
+            <small>The tree positioning changed. Close this message to apply the updated graph.</small>
+          </div></div>
+          <p className="layout-choice-copy">Your current graph stays available until you close this message.</p>
+          <div className="layout-choice-actions">
+            <button type="button" className="control-button control-button-lime" onClick={applyPendingLayoutUpdate}><strong>Close and update graph</strong></button>
+          </div>
         </section>
       </div>}
 
@@ -1226,10 +1613,18 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
                 id="gedcom-upload"
                 type="file"
                 accept=".ged,.json,application/json"
-                onChange={(event) => void importFile(event.target.files?.[0])}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void importFile(file);
+                }}
               />
               <div className="upload">Click or Drag &amp; Drop</div>
             </div>
+
+            <button type="button" className="full-width-control control-button" onClick={() => void forceLayoutRefresh()} disabled={graphUpdating || data.length === 0}>
+              Force layout refresh
+            </button>
 
             <div className="export-actions" aria-label="Export tree">
               <button type="button" className="control-button export-json-button" onClick={exportJson}>
@@ -1300,6 +1695,15 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <span className="tree-filter-check-content">
                 <strong>Show all people</strong>
                 <small>Use the shared family layout with one card per imported person.</small>
+              </span>
+            </label>
+
+            <label className="tree-filter-check">
+              <input className="tree-filter-check-input" type="checkbox" checked={showLayoutDebug} onChange={(event) => setShowLayoutDebug(event.target.checked)} />
+              <span className="tree-filter-check-switch" aria-hidden="true" />
+              <span className="tree-filter-check-content">
+                <strong>Layout debug</strong>
+                <small>Show red and blue markers and the crossing count.</small>
               </span>
             </label>
 

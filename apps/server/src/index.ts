@@ -7,6 +7,8 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { toNodeHandler } from "../node_modules/better-auth/dist/integrations/node.mjs";
 import cors from "cors";
 import express from "express";
+import { attachLayoutWebSocketServer } from "./layout-websocket";
+import { attachMcpServer } from "./mcp-server";
 
 const app = express();
 app.use((req, res, next) => {
@@ -20,12 +22,19 @@ app.use(
   cors({
     origin: env.CORS_ORIGIN,
     methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "MCP-Protocol-Version", "Mcp-Session-Id"],
     credentials: true,
   }),
 );
 
 app.all("/api/auth{/*path}", toNodeHandler(auth));
+attachMcpServer(app);
+
+app.use("/trpc", (req, res, next) => {
+  if(req.path.includes("mcpTokens.")) res.setHeader("Cache-Control", "no-store");
+  if (req.headers.origin && req.headers.origin !== env.CORS_ORIGIN) { res.status(403).end(); return; }
+  next();
+});
 
 const jsonBodyLimit = process.env.GEDFLOW_JSON_BODY_LIMIT || "50mb";
 app.use(express.json({ limit: jsonBodyLimit }));
@@ -57,6 +66,9 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
   next(error);
 });
 
-app.listen(Number(process.env.PORT) || 3000, () => {
-  console.log("Server is running on http://localhost:3000");
+const port = Number(process.env.PORT) || 3000;
+const httpServer = app.listen(port, () => {
+  console.log(`Server is running on http://localhost:${port}`);
 });
+attachLayoutWebSocketServer(httpServer);
+console.log(`Layout WebSocket is available at ws://localhost:${port}/layout`);

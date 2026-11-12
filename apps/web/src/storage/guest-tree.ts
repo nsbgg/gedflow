@@ -29,7 +29,7 @@ function createSessionId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function getSessionId() {
+export function getGuestSessionId() {
   if (typeof sessionStorage === "undefined") return fallbackSessionId || (fallbackSessionId = createSessionId());
   try {
     const existing = sessionStorage.getItem(SESSION_STORAGE_KEY);
@@ -91,7 +91,7 @@ function removeFallbackTree() {
 
 async function validateTreeRecord(record: GuestTreeRecord | null, now: number) {
   if (!record) return null;
-  if (!record.sessionId || record.sessionId !== getSessionId() || isGuestTreeExpired(record, now)) {
+  if (!record.sessionId || record.sessionId !== getGuestSessionId() || isGuestTreeExpired(record, now)) {
     await deleteGuestTree();
     return null;
   }
@@ -117,7 +117,7 @@ export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEF
     mainId,
     lastActivity: now,
     expiresAt: now + timeoutMs,
-    sessionId: getSessionId(),
+    sessionId: getGuestSessionId(),
   } satisfies GuestTreeRecord;
   try {
     await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
@@ -134,7 +134,7 @@ export async function touchGuestTree(timeoutMs = DEFAULT_GUEST_TIMEOUT_MS) {
     ...record,
     lastActivity: now,
     expiresAt: now + timeoutMs,
-    sessionId: getSessionId(),
+    sessionId: getGuestSessionId(),
   } satisfies GuestTreeRecord;
   try {
     await withStore<IDBValidKey>("readwrite", (store) => store.put(updatedRecord));

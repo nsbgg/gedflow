@@ -8,6 +8,7 @@ import type { Datum, Data } from "../types/data";
 import type { TreeDatum, TreeData } from "../types/treeData";
 import type { Link } from "./create-links";
 import { solveConstrainedOrder, toObservableFamilyModel } from "./observable-family";
+import {calculateAncestorFirst,validAncestorLayout,preferAncestorLayout,ancestorCore} from './ancestor-first';
 // This is the tested offline family-graph bundle. It contains the original
 // Observable Logic.Solver/MinISAT implementation, not a reimplementation.
 // @ts-ignore -- the vendored family-graph engine is plain ESM JavaScript.
@@ -17,6 +18,16 @@ interface HN extends d3.HierarchyNode<Datum> {}
 
 export interface CalculateTreeOptions {
   layout_mode?: 'detailed' | 'fast';
+  /** Cooperative backend-worker cancellation; never changes scoring. */
+  should_cancel?: () => boolean;
+  /** Backend-only optional exact scorer. The browser has no native GPU dependency. */
+  crossing_scorer?: (edges: any[], focus?: Set<any> | null) => number;
+  /** Backend-only exact native contact counter with JavaScript fallback. */
+  route_counter?: (paths: any[], focus?: any[] | null) => number;
+  /** Backend staged search; absent in the standalone browser library. */
+  ancestor_first?: boolean;
+  /** Upper bound from the same graph/settings currently displayed. */
+  max_crossings?: number;
   main_id?: string | null;
   node_separation?: number;
   level_separation?: number;
@@ -46,6 +57,10 @@ export interface Tree {
   graph_links?: Link[];
   /** Original Observable planarFamily result, when the exact renderer path is available. */
   observable_layout?: any;
+  /** Orthogonal path intersections, shown as red debug points. */
+  debug_crossings?: Array<[number, number]>;
+  /** Intentional contacts between path segments in the same family relation, shown in blue. */
+  debug_family_junctions?: Array<[number, number]>;
 }
 
 
@@ -65,10 +80,16 @@ export default function calculateTree(data: Data, {
   modifyTreeHierarchy=undefined,
   private_cards_config = undefined,
   duplicate_branch_toggle = false,
+  should_cancel = undefined,
+  crossing_scorer = undefined,
+  route_counter = undefined,
+  ancestor_first = false,
+  max_crossings = undefined,
   layout_mode = 'detailed',
   fallback_to_fast = true,
   on_toggle_one_close_others = true,
 }: CalculateTreeOptions): Tree {
+  if (should_cancel?.()) throw new Error("Layout request cancelled");
   if (!data || !data.length) throw new Error('No data')
 
   if (is_horizontal) [node_separation, level_separation] = [level_separation, node_separation]
@@ -106,7 +127,20 @@ export default function calculateTree(data: Data, {
       const byId = new Map(allData.map(person => [person.id, person]))
       const observableModel = toObservableFamilyModel(visibleData)
       const layoutGap = Math.max(20, node_separation - 164)
-      let exactLayout = originalPlanarFamily(observableModel, layoutGap, layout_mode)
+      const searchOptions={shouldCancel:should_cancel,crossingScorer:crossing_scorer,routeCounter:route_counter};
+      let ancestorLayout:any=null;
+      if(ancestor_first&&layout_mode==='detailed'&&observableModel.individuals.length>=300){
+        const coreSize=ancestorCore(observableModel,rootPerson.id).individuals.length;
+        if(coreSize>0&&coreSize<observableModel.individuals.length&&coreSize<=250){
+          const staged=calculateAncestorFirst(observableModel,layoutGap,rootPerson.id,{...searchOptions,annealAttempts:0});
+          if(staged&&validAncestorLayout(observableModel,staged.layout))ancestorLayout=staged.layout;
+        }
+        // Zero is always a safe crossing bound. Otherwise the caller needs a
+        // reference for the identical graph/settings to skip the legacy run.
+        if(ancestorLayout&&ancestorLayout.crossings<=(max_crossings??0))
+          return treeFromOriginalFamilyGraph(ancestorLayout,visibleData,rootPerson);
+      }
+      let exactLayout = originalPlanarFamily(observableModel, layoutGap, layout_mode, rootPerson.id, {shouldCancel:should_cancel,crossingScorer:crossing_scorer,routeCounter:route_counter})
       if (!exactLayout && layout_mode === 'detailed') {
         // The exact Observable ordering can be unsatisfiable for valid GEDCOM
         // graphs with crossing parent/child order requirements. Keep the
@@ -116,7 +150,7 @@ export default function calculateTree(data: Data, {
           people: observableModel.individuals.length,
           families: observableModel.families.length,
         })
-        exactLayout = originalPlanarFamily(observableModel, layoutGap, 'relaxed')
+        exactLayout = originalPlanarFamily(observableModel, layoutGap, 'relaxed', rootPerson.id, {shouldCancel:should_cancel,crossingScorer:crossing_scorer,routeCounter:route_counter})
       }
       if (!exactLayout && layout_mode === 'detailed' && fallback_to_fast) {
         // Some valid Ancestry.com exports contain relationship cycles or
@@ -127,14 +161,17 @@ export default function calculateTree(data: Data, {
           people: observableModel.individuals.length,
           families: observableModel.families.length,
         })
-        exactLayout = originalPlanarFamily(observableModel, layoutGap, 'fast')
+        exactLayout = originalPlanarFamily(observableModel, layoutGap, 'fast', rootPerson.id, {shouldCancel:should_cancel,crossingScorer:crossing_scorer,routeCounter:route_counter})
       }
       if (!exactLayout) {
         const maxSpouses = Math.max(0, ...observableModel.families.map(family => family.spouses.length))
         const layoutName = layout_mode === 'detailed' ? 'detailed layout' : 'planarFamily'
         throw new Error(`Observable ${layoutName} could not solve this family model (people=${observableModel.individuals.length}, families=${observableModel.families.length}, max spouses=${maxSpouses}).`)
     }
-    return treeFromOriginalFamilyGraph(exactLayout, visibleData, rootPerson)
+    const selectedLayout=ancestorLayout&&preferAncestorLayout(ancestorLayout,exactLayout)?ancestorLayout:exactLayout;
+    if(max_crossings!==undefined&&selectedLayout.crossings>max_crossings)
+      throw new Error('The new layout exceeds the current crossing limit; keep the existing graph.');
+    return treeFromOriginalFamilyGraph(selectedLayout, visibleData, rootPerson)
 
     function treeFromOriginalFamilyGraph(layout: any, sourceData: Data, root: Datum): Tree {
       const sourceById = new Map(sourceData.map(person => [person.id, person]))
@@ -160,7 +197,7 @@ export default function calculateTree(data: Data, {
         return { d, _d: () => d, curve: false, id: `${path.family}:${path.kind}:${path.child || index}`, depth: target?.depth ?? 0, is_ancestry: false, source, target: target || source, spouse: path.kind === 'partner', status: path.status as Link['status'], person_ids: path.person_ids, kind: path.kind, highlight_paths: path.highlight_paths }
       })
       const x = tree.map(node => node.x), y = tree.map(node => node.y)
-      return { data: tree, data_stash: sourceData, dim: { width: layout.width, height: layout.height, x_off: 0, y_off: 0 }, main_id: root.id, is_horizontal, show_all_people: true, graph_links, observable_layout: layout }
+      return { data: tree, data_stash: sourceData, dim: { width: layout.width, height: layout.height, x_off: 0, y_off: 0 }, main_id: root.id, is_horizontal, show_all_people: true, graph_links, observable_layout: layout, debug_crossings: layout.debugCrossings ?? [], debug_family_junctions: layout.debugFamilyJunctions ?? [] }
     }
     function selectVisibleAllPeople(source: Data, rootId: string, ancestorLimit?: number, descendantLimit?: number): Data {
       // The UI represents "All available" as 30. In this mode the all-people

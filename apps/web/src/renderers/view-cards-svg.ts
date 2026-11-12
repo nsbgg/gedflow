@@ -6,6 +6,7 @@ import { ViewProps } from "./view"
 import { TreeDatum } from "../types/treeData"
 
 export default function updateCardsSvg(svg: SVGElement, tree: Tree, Card: any, props: ViewProps = {}) {
+  const redrawPeople = props.redraw_person_ids ? new Set(props.redraw_person_ids) : null
   const card = d3
     .select(svg)
     .select(".cards_view")
@@ -15,6 +16,11 @@ export default function updateCardsSvg(svg: SVGElement, tree: Tree, Card: any, p
   const card_exit = card.exit()
   const card_enter = card.enter().append("g").attr("class", "card_cont")
   const card_update = card_enter.merge(card)
+
+  if (props.transition_time === 0) {
+    card.interrupt();
+    card_exit.interrupt();
+  }
 
   card_exit.each(d => calculateEnterAndExitPositions((d as TreeDatum), false, true))
   card_enter.each(d => calculateEnterAndExitPositions(d, true, false))
@@ -35,15 +41,22 @@ export default function updateCardsSvg(svg: SVGElement, tree: Tree, Card: any, p
   function cardUpdateNoEnter(this: SVGGElement, d: TreeDatum) {}
 
   function cardUpdate(this: SVGGElement, d: TreeDatum) {
+    if (redrawPeople && !redrawPeople.has(d.data.id)) return
     Card.call(this, d)
     const delay = props.initial ? calculateDelay(tree, d, props.transition_time!) : 0;
-    d3.select(this).transition().duration(props.transition_time!).delay(delay).attr("transform", `translate(${d.x}, ${d.y})`).style("opacity", 1)
+    const card = d3.select(this)
+    const position = `translate(${d.x}, ${d.y})`
+    if (card.attr("transform") !== position || card.style("opacity") !== "1") {
+      if (props.transition_time === 0) card.attr("transform", position).style("opacity", 1)
+      else card.transition().duration(props.transition_time!).delay(delay).attr("transform", position).style("opacity", 1)
+    }
   }
 
   function cardExit(this: SVGGElement, d: unknown | TreeDatum) {
     const tree_datum = d as TreeDatum
     const pos = tree_datum ? [tree_datum._x, tree_datum._y] : [0, 0]
     const g = d3.select(this)
+    if (props.transition_time === 0) { g.remove(); return }
     g.transition().duration(props.transition_time!)
       .style("opacity", 0)
       .attr("transform", `translate(${pos[0]}, ${pos[1]})`)

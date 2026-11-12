@@ -94,6 +94,8 @@ GedFlow/
 
 ## Available Scripts
 
+Private MCP connections and backend layout execution: [setup and tools](./docs/mcp.md).
+
 - `bun run dev`: Start all applications in development mode
 - `bun run build`: Build all applications
 - `bun run dev:web`: Start only the web application
