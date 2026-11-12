@@ -307,6 +307,146 @@ export const betterRouteScore = (a, b) => {
 
 const orth = points => points.map((p, i) => `${i ? 'L' : 'M'}${p.join(',')}`).join('');
 
+// A relationship may cross a card even when it does not cross another route.
+// Endpoints on a card border are intentional; only the card interior blocks it.
+export function findCardPathCollisions(paths, nodes, boxW, boxH) {
+  const hits = [];
+  for (const path of paths) for (let index = 1; index < path.points.length; index++) {
+    const a = path.points[index - 1], b = path.points[index];
+    const minX = Math.min(a[0], b[0]), maxX = Math.max(a[0], b[0]);
+    const minY = Math.min(a[1], b[1]), maxY = Math.max(a[1], b[1]);
+    for (const node of nodes) {
+      const left = node.x - boxW / 2, right = node.x + boxW / 2;
+      const top = node.y - boxH / 2, bottom = node.y + boxH / 2;
+      if (Math.abs(a[0] - b[0]) < 0.0001 && a[0] > left + 0.0001 && a[0] < right - 0.0001 &&
+        minY < bottom - 0.0001 && maxY > top + 0.0001 ||
+        Math.abs(a[1] - b[1]) < 0.0001 && a[1] > top + 0.0001 && a[1] < bottom - 0.0001 &&
+        minX < right - 0.0001 && maxX > left + 0.0001) {
+        hits.push({ path, index: index - 1, node });
+      }
+    }
+  }
+  return hits;
+}
+
+// Route around cards after all ordering and lane changes, including the layout
+// calculated after an edited relationship. Prefer a collision-free route with
+// the fewest path crossings; keep the attachment points and all cards fixed.
+export function avoidCardsOnPaths(paths, nodes, boxW, boxH, crossingCounter = countPathCrossings) {
+  const clearance = 8;
+  const compare = (a, b) => a.cardHits - b.cardHits || a.crossings - b.crossings ||
+    a.overlaps - b.overlaps || a.familyJunctions - b.familyJunctions || a.length - b.length;
+  let collisions = findCardPathCollisions(paths, nodes, boxW, boxH);
+  let moved = 0;
+  for (let pass = 0; pass < 32 && collisions.length; pass++) {
+    let winner = null;
+    for (const { path, index, node } of collisions) {
+      const a = path.points[index], b = path.points[index + 1];
+      const vertical = Math.abs(a[0] - b[0]) < 0.0001;
+      const start = vertical ? a[1] : a[0], end = vertical ? b[1] : b[0];
+      const center = vertical ? node.y : node.x, half = vertical ? boxH / 2 : boxW / 2;
+      const entry = center + (start < end ? -1 : 1) * (half + clearance);
+      const exit = center + (start < end ? 1 : -1) * (half + clearance);
+      if (Math.min(start, end) > Math.min(entry, exit) - 0.0001 ||
+        Math.max(start, end) < Math.max(entry, exit) + 0.0001) continue;
+      const original = path.points;
+      for (const side of [-1, 1]) {
+        const detour = (vertical ? node.x : node.y) + side * ((vertical ? boxW : boxH) / 2 + clearance);
+        const points = vertical
+          ? [[a[0], entry], [detour, entry], [detour, exit], [a[0], exit]]
+          : [[entry, a[1]], [entry, detour], [exit, detour], [exit, a[1]]];
+        path.points = [...original.slice(0, index + 1), ...points, ...original.slice(index + 1)];
+        const cardHits = findCardPathCollisions(paths, nodes, boxW, boxH).length;
+        if (cardHits < collisions.length) {
+          const score = routeScore(paths, crossingCounter);
+          const candidate = { cardHits, ...score };
+          if (!winner || compare(candidate, winner.score) < 0)
+            winner = { path, points: path.points, score: candidate };
+        }
+        path.points = original;
+      }
+    }
+    if (!winner) break;
+    winner.path.points = winner.points;
+    winner.path.d = orth(winner.points);
+    moved++;
+    collisions = findCardPathCollisions(paths, nodes, boxW, boxH);
+  }
+  return { moved, remaining: collisions.length };
+}
+
+// Try a few other horizontal channels for long partner links after card
+// avoidance. Endpoints and their short side-facing leads never change.
+export function optimizePartnerPaths(paths, nodes, boxW, boxH, crossingCounter = countPathCrossings) {
+  if (!crossingCounter(paths) || findCardPathCollisions(paths, nodes, boxW, boxH).length)
+    return { improved: 0 };
+  let improved = 0, considered = 0;
+  for (const path of paths) {
+    if (considered >= 8 || path.kind !== 'partner' || path.points.length < 4 ||
+      !countPathCrossingsTouching(paths, [path])) continue;
+    considered++;
+    const first = path.points[0], last = path.points.at(-1);
+    const firstLead = path.points[1], lastLead = path.points.at(-2);
+    if (Math.abs(first[1] - firstLead[1]) > 0.0001 ||
+      Math.abs(last[1] - lastLead[1]) > 0.0001) continue;
+    const originalPoints = path.points, originalD = path.d;
+    let bestPoints = originalPoints, bestScore = routeScore(paths, crossingCounter);
+    const upper = Math.min(first[1], last[1]) - boxH / 2 - 24;
+    const lower = Math.max(first[1], last[1]) + boxH / 2 + 24;
+    const middle = (first[1] + last[1]) / 2;
+    const lanes = [upper, upper - 18, upper - 36, lower, lower + 18,
+      ...(Math.abs(first[1] - last[1]) > boxH * 2 ? [middle] : [])];
+    for (const lane of lanes) {
+      path.points = [first, firstLead, [firstLead[0], lane],
+        [lastLead[0], lane], lastLead, last];
+      path.d = orth(path.points);
+      const result = avoidCardsOnPaths(paths, nodes, boxW, boxH, crossingCounter);
+      if (!result.remaining) {
+        const score = routeScore(paths, crossingCounter, bestScore.crossings);
+        if (betterRouteScore(score, bestScore)) {
+          bestScore = score;
+          bestPoints = path.points;
+        }
+      }
+      path.points = originalPoints;
+      path.d = originalD;
+    }
+    if (bestScore.crossings) {
+      // A long relationship can close a cycle around several generations.
+      // Give it one route around the graph's outside before accepting a
+      // crossing through an existing family. The side anchors stay fixed.
+      let right = -Infinity, top = Infinity;
+      for (const node of nodes) {
+        right = Math.max(right, node.x + boxW / 2);
+        top = Math.min(top, node.y - boxH / 2);
+      }
+      for (const other of paths) for (const point of other.points) {
+        right = Math.max(right, point[0]);
+        top = Math.min(top, point[1]);
+      }
+      const outerX = right + 12, outerY = top - 24;
+      path.points = [first, firstLead, [outerX, first[1]], [outerX, outerY],
+        [lastLead[0], outerY], lastLead, last];
+      path.d = orth(path.points);
+      if (!findCardPathCollisions(paths, nodes, boxW, boxH).length) {
+        const score = routeScore(paths, crossingCounter, bestScore.crossings);
+        if (betterRouteScore(score, bestScore)) {
+          bestScore = score;
+          bestPoints = path.points;
+        }
+      }
+      path.points = originalPoints;
+      path.d = originalD;
+    }
+    if (bestPoints !== originalPoints) {
+      path.points = bestPoints;
+      path.d = orth(bestPoints);
+      improved++;
+    }
+  }
+  return { improved };
+}
+
 // Optimize the channel assignment independently of the card order. Move a
 // complete bus plus its stems, never individual SVG segments. Every trial is
 // transactional and checked against all routes.

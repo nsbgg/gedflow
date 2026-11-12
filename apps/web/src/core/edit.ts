@@ -2,6 +2,7 @@ import * as d3 from "d3"
 import { formCreatorSetup } from "./form-creator"
 import { createHistory, createHistoryControls, HistoryWithControls } from "../features/history"
 import { createFormEdit, createFormNew } from "../renderers/create-form"
+import { disposeSearchableSelects } from "../components/searchable-select-dom"
 import addRelative from "./add-relative"
 import { deletePerson, cleanupDataJson } from "../store/edit"
 import { handleLinkRel } from "../store/add-existing-rel"
@@ -227,6 +228,7 @@ export class EditTree {
     return {
       el: form_cont,
       populate(form_element: HTMLElement) {
+        disposeSearchableSelects(form_cont)
         form_cont.innerHTML = ''
         form_cont.appendChild(form_element)
       },
@@ -234,6 +236,7 @@ export class EditTree {
         d3.select(form_cont).classed('opened', true)
       },
       close() {
+        disposeSearchableSelects(form_cont)
         d3.select(form_cont).classed('opened', false).html('')
       },
     }

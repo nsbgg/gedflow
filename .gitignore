@@ -41,6 +41,7 @@ lerna-debug.log*
 .alchemy
 
 # Testing
+.taste-skill/
 coverage
 .nyc_output
 
@@ -49,6 +50,16 @@ coverage
 .cache
 tmp
 temp
+
+# Local databases can contain personal family-tree data
+local.db
+local.db-*
+local.db.*
+
+# Generated layout debugging artifacts
+apps/web/layout-tests/.layout-debug*.json
+apps/web/layout-tests/.firefox-mcp-test.ged
+apps/web/layout-tests/firefox-mcp-test.ged
 
 # Local runtime data and generated output must never enter public history
 .env

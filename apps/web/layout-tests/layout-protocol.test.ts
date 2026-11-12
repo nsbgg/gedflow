@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hydrateLayoutTree, serializeLayoutTree } from "../src/layout/layout-protocol";
+import { hydrateLayoutTree, isCompatibleLayoutTree, serializeLayoutTree } from "../src/layout/layout-protocol";
 import type { Tree } from "../src/layout/calculate-tree";
 import type { TreeDatum } from "../src/types/treeData";
 import type { Link } from "../src/layout/create-links";
@@ -21,6 +21,7 @@ describe("server layout transport", () => {
     };
 
     const decoded = JSON.parse(JSON.stringify(serializeLayoutTree(tree, [routed], tree.data_stash)));
+    expect(isCompatibleLayoutTree(decoded, tree.data_stash)).toBe(true);
     const hydrated = hydrateLayoutTree(decoded, tree.data.map(node => node.data));
 
     expect(hydrated.data[0]?.x).toBe(20);
@@ -32,5 +33,6 @@ describe("server layout transport", () => {
     expect(hydrated.graph_links?.[0]?._d()).toEqual(routed.d);
     expect(hydrated.debug_crossings).toEqual([[12, 14]]);
     expect(hydrated.debug_family_junctions).toEqual([[20, 50]]);
+    expect(isCompatibleLayoutTree({ ...decoded, links: [{ ...decoded.links[0], emptyPath: [["bad", 1]] }] }, tree.data_stash)).toBe(false);
   });
 });

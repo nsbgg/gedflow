@@ -4,6 +4,7 @@ import { authenticateMcpToken } from "@gedflow/api/services/mcp-tokens";
 import { createPerson, createPersonInput, createRelationship, createRelationshipInput, getOwnedTree, listOwnedTrees,
   updatePerson, updatePersonInput, updateRelationship, updateRelationshipInput } from "@gedflow/api/services/tree-editing";
 import { canonicalDocument } from "@gedflow/api/services/tree-document";
+import { listTreeHistory, getTreeHistory, previewTreeHistory, applyTreeHistory, historyListInput, historyDetailInput, historyPreviewInput, historyApplyInput, type HistoryActor } from "@gedflow/api/services/tree-history";
 import { env } from "@gedflow/env/server";
 import { TRPCError } from "@trpc/server";
 import express from "express";
@@ -25,14 +26,14 @@ function allowRequest(key: string) {
 export function createGedflowMcpServer(secret: string) {
   const server = new McpServer({ name: "gedflow", version: "0.1.0" });
   const tool = (name: string, description: string, schema: z.ZodObject<any>, write: boolean,
-    operation: (userId: string, input: any) => Promise<unknown>) => {
+    operation: (userId: string, input: any, actor?: HistoryActor) => Promise<unknown>) => {
     server.registerTool(name, { description, inputSchema: schema,
       annotations: { readOnlyHint: !write, destructiveHint: false, idempotentHint: write, openWorldHint: false } }, async input => {
       try {
         // Validate every tool invocation, including revocation and expiration.
         const actor = await authenticateMcpToken(secret, write);
         if (!actor) throw new TRPCError({ code: "UNAUTHORIZED", message: write ? "A valid token with write access is required" : "Token expired or revoked" });
-        const result = await operation(actor.userId, input);
+        const result = await operation(actor.userId, input, { source: "mcp", connectionName: actor.tokenName });
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: { result } };
       } catch (error) {
         const known = error instanceof TRPCError || error instanceof z.ZodError;
@@ -70,6 +71,10 @@ export function createGedflowMcpServer(secret: string) {
   tool("update_person", "Update person details without discarding other fields. Requires current expectedRevision and an idempotent requestId.", updatePersonInput, true, updatePerson);
   tool("create_relationship", "Create a partnership or parent-child relationship between existing people in this tree. Requires current expectedRevision and a unique requestId.", createRelationshipInput, true, createRelationship);
   tool("update_relationship", "Edit a relationship's participants and dates. Requires current expectedRevision and a unique requestId.", updateRelationshipInput, true, updateRelationship);
+  tool("list_history", "List private tree history, newest first. Use beforeRevision to load earlier entries.", historyListInput, false, listTreeHistory);
+  tool("get_history", "Inspect the before/after changes in one tree revision.", historyDetailInput, false, getTreeHistory);
+  tool("preview_history", "Preview undo of one change or restoration of a complete revision. Undo preserves unrelated later edits and rejects overlapping edits.", historyPreviewInput, false, previewTreeHistory);
+  tool("apply_history", "Apply a reviewed history action as a new revision. Use the preview's currentRevision as expectedRevision and a unique requestId. Restore replaces the complete current tree; undo only reverts the selected change.", historyApplyInput, true, applyTreeHistory);
   return server;
 }
 

@@ -1,20 +1,32 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { authClient } from "../auth/client";
 import { AccountAvatar } from "../components/account-avatar";
+import { GedFlowToast } from "../components/gedflow-toast";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { McpConnections } from "../components/mcp-connections";
 import { deleteAccountTree, listAccountTrees, type AccountTree } from "../auth/tree-api";
-import "../../style.css";
 
 function formatUpdatedAt(value: string | Date) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 export default function AccountPage() {
   const navigate = useNavigate();
+  const [accountReturnTo] = useState<"/" | "/editor">(() => {
+    if (typeof window === "undefined") return "/";
+    const returnTo = window.sessionStorage.getItem("gedflow-account-return-to");
+    window.sessionStorage.removeItem("gedflow-account-return-to");
+    return returnTo === "/editor" ? "/editor" : "/";
+  });
   const session = authClient.useSession();
+  const sessionUsername = (session.data?.user as { username?: string | null } | undefined)?.username ?? "";
+  const [profileDraft, setProfileDraft] = useState({ name: session.data?.user?.name ?? "", email: session.data?.user?.email ?? "", username: sessionUsername });
+  const [editingProfileFields, setEditingProfileFields] = useState<Set<"name" | "email" | "username">>(() => new Set());
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [trees, setTrees] = useState<AccountTree[]>([]);
   const [loadingTrees, setLoadingTrees] = useState(true);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -22,8 +34,10 @@ export default function AccountPage() {
   const [treeToDelete, setTreeToDelete] = useState<AccountTree | null>(null);
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [authName, setAuthName] = useState("");
+  const [authUsername, setAuthUsername] = useState("");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [authPasswordConfirmation, setAuthPasswordConfirmation] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [accountLayout, setAccountLayout] = useState<"bento" | "sidebar">(() => {
@@ -35,18 +49,29 @@ export default function AccountPage() {
     window.localStorage.setItem("gedflow-account-layout", accountLayout);
   }, [accountLayout]);
 
+  useEffect(() => {
+    if (editingProfileFields.size) return;
+    setProfileDraft({ name: session.data?.user?.name ?? "", email: session.data?.user?.email ?? "", username: sessionUsername });
+  }, [session.data?.user?.id, session.data?.user?.name, session.data?.user?.email, sessionUsername, editingProfileFields.size]);
+
+  useEffect(() => {
+    if (!profileMessage) return;
+    const timer = window.setTimeout(() => setProfileMessage(null), 3800);
+    return () => window.clearTimeout(timer);
+  }, [profileMessage]);
+
   function selectAccountSection(sectionId: string) {
     document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function openTree(treeId: string) {
     window.localStorage.setItem("gedflow-active-tree-id", treeId);
-    void navigate({ to: "/" });
+    void navigate({ to: "/editor" });
   }
 
   function startNewTree() {
     window.localStorage.removeItem("gedflow-active-tree-id");
-    void navigate({ to: "/" });
+    void navigate({ to: "/editor" });
   }
 
   useEffect(() => {
@@ -87,14 +112,22 @@ export default function AccountPage() {
 
   async function submitAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setAuthBusy(true);
     setAuthMessage(null);
+    if (authMode === "sign-up" && authPassword !== authPasswordConfirmation) {
+      setAuthMessage("Passwords do not match.");
+      return;
+    }
+    setAuthBusy(true);
     try {
+      const loginIdentifier = authEmail.trim();
       const result = authMode === "sign-in"
-        ? await authClient.signIn.email({ email: authEmail, password: authPassword })
-        : await authClient.signUp.email({ name: authName.trim() || authEmail.split("@")[0] || "GedFlow user", email: authEmail, password: authPassword });
+        ? loginIdentifier.includes("@")
+          ? await authClient.signIn.email({ email: loginIdentifier, password: authPassword })
+          : await authClient.signIn.username({ username: loginIdentifier.toLowerCase(), password: authPassword })
+        : await authClient.signUp.email({ name: authName.trim() || authUsername.trim(), username: authUsername.trim().toLowerCase(), email: authEmail, password: authPassword });
       if (result.error) throw new Error(result.error.message || "Authentication failed");
       setAuthPassword("");
+      setAuthPasswordConfirmation("");
       setAuthMessage(authMode === "sign-in" ? "Signed in." : "Account created.");
     } catch (error: unknown) {
       console.error("Account authentication failed", error);
@@ -104,24 +137,68 @@ export default function AccountPage() {
     }
   }
 
+  function cancelProfileField(field: "name" | "email" | "username") {
+    const values = { name: session.data?.user?.name ?? "", email: session.data?.user?.email ?? "", username: sessionUsername };
+    setProfileDraft((current) => ({ ...current, [field]: values[field] }));
+    setEditingProfileFields((current) => { const next = new Set(current); next.delete(field); return next; });
+    setProfileMessage(null);
+  }
+
+  async function saveProfileField(field: "name" | "email" | "username") {
+    const value = profileDraft[field].trim();
+    if (field === "name" && (!value || value.length > 80)) {
+      setProfileMessage("Enter a name between 1 and 80 characters.");
+      return;
+    }
+    if (field === "email" && (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
+      setProfileMessage("Enter a valid email address.");
+      return;
+    }
+    if (field === "username" && !/^[a-zA-Z0-9_.]{3,30}$/.test(value)) {
+      setProfileMessage("Use 3–30 letters, numbers, periods, or underscores for the username.");
+      return;
+    }
+    if (field === "email" && value !== session.data?.user?.email) {
+      setProfileMessage("Email changes need a verification code. Email verification is not configured yet, so your email was not changed.");
+      return;
+    }
+    setProfileBusy(true);
+    setProfileMessage(null);
+    try {
+      const result = await authClient.updateUser(field === "username" ? { username: value.toLowerCase() } : { name: value });
+      if (result.error) throw new Error(result.error.message || "Profile field could not be saved");
+      await session.refetch();
+      setEditingProfileFields((current) => { const next = new Set(current); next.delete(field); return next; });
+      setProfileMessage(`${field === "name" ? "Name" : field === "username" ? "Username" : "Email"} saved.`);
+    } catch (error: unknown) {
+      console.error("Account setting could not be saved", error);
+      setProfileMessage(field === "username" ? "That username could not be saved. It may already be in use." : "That account setting could not be saved.");
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
   if (!session.data?.user) {
     return (
       <main className="account-page">
         <section className="account-page-card account-page-empty">
           <div className="account-empty-heading">
-            <button type="button" className="account-back-button" onClick={() => void navigate({ to: "/" })} aria-label="Back to family tree" title="Back to family tree">←</button>
+            <button type="button" className="account-back-button" onClick={() => void navigate({ to: accountReturnTo })} aria-label="Back" title="Back"><ArrowLeft aria-hidden="true" /></button>
             <div>
               <span className="account-page-eyebrow">GedFlow</span>
               <h1>Account</h1>
             </div>
           </div>
           <p>Sign in to manage your account and family trees.</p>
+          <p className="account-page-muted">If your account predates usernames, sign in with your email once, then set a username in account settings.</p>
           <form className="account-page-auth-form" onSubmit={(event) => void submitAccount(event)}>
-            {authMode === "sign-up" && <input aria-label="Name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder="Name" autoComplete="name" />}
-            <input aria-label="Email" type="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="Email" autoComplete="email" required />
-            <input aria-label="Password" type="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} placeholder="Password" autoComplete={authMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />
-            <button type="submit" className="control-button control-button-lime" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "sign-in" ? "Sign in" : "Create account"}</button>
-            <button type="button" className="account-mode-toggle" onClick={() => setAuthMode(authMode === "sign-in" ? "sign-up" : "sign-in")}>{authMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
+            {authMode === "sign-up" && <label className="account-auth-field">Name<input value={authName} onChange={(event) => setAuthName(event.target.value)} autoComplete="name" /></label>}
+            {authMode === "sign-up" && <label className="account-auth-field">Username<input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={30} required /></label>}
+            <label className="account-auth-field">{authMode === "sign-in" ? "Email or username" : "Email"}<input type={authMode === "sign-in" ? "text" : "email"} value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder={authMode === "sign-in" ? "you@example.com or username" : "you@example.com"} autoComplete={authMode === "sign-in" ? "username" : "email"} required /></label>
+            <label className="account-auth-field">Password<input type="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={authMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />{authMode === "sign-up" && <small>At least 8 characters</small>}</label>
+            {authMode === "sign-up" && <label className="account-auth-field">Confirm password<input type="password" value={authPasswordConfirmation} onChange={(event) => setAuthPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={authPasswordConfirmation.length > 0 && authPassword !== authPasswordConfirmation} /></label>}
+            <button type="submit" className="control-button control-button-lime" disabled={authBusy}>{authBusy ? "Please waitâ€¦" : authMode === "sign-in" ? "Sign in" : "Create account"}</button>
+            <button type="button" className="account-mode-toggle" onClick={() => { setAuthMode(authMode === "sign-in" ? "sign-up" : "sign-in"); setAuthPasswordConfirmation(""); setAuthMessage(null); }}>{authMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
           </form>
           {authMessage && <p className="account-message" role="status">{authMessage}</p>}
         </section>
@@ -132,7 +209,7 @@ export default function AccountPage() {
   return (
     <main className={`account-page account-page-${accountLayout}`}>
       <header className="account-page-header">
-        <button type="button" className="account-back-button" onClick={() => void navigate({ to: "/" })} aria-label="Back to family tree" title="Back to family tree">←</button>
+        <button type="button" className="account-back-button" onClick={() => void navigate({ to: accountReturnTo })} aria-label="Back" title="Back"><ArrowLeft aria-hidden="true" /></button>
         <div>
           <span className="account-page-eyebrow">GedFlow</span>
           <h1>Account</h1>
@@ -172,10 +249,36 @@ export default function AccountPage() {
             <AccountAvatar className="account-page-avatar" user={session.data.user} size={44} alt="" />
           </div>
           <dl className="account-details">
-            <div><dt>Name</dt><dd>{session.data.user.name}</dd></div>
-            <div><dt>Email</dt><dd>{session.data.user.email}</dd></div>
+            {(["name", "email", "username"] as const).map((field) => {
+              const labels = { name: "Name", email: "Email", username: "Username" };
+              const values = { name: session.data?.user?.name ?? "", email: session.data?.user?.email ?? "", username: sessionUsername || "Not set" };
+              const isEditing = editingProfileFields.has(field);
+              return <div className="account-detail-row" key={field}>
+                <dt>{labels[field]}</dt>
+                <dd className="account-detail-content">
+                  {isEditing
+                    ? <input className="account-profile-input" type={field === "email" ? "email" : "text"} value={profileDraft[field]} onChange={(event) => setProfileDraft((current) => ({ ...current, [field]: event.target.value }))} autoComplete={field === "name" ? "name" : field} minLength={field === "username" ? 3 : undefined} maxLength={field === "name" ? 80 : field === "username" ? 30 : undefined} pattern={field === "username" ? "[A-Za-z0-9_.]+" : undefined} required aria-label={labels[field]} />
+                    : <span className="account-profile-value">{values[field]}</span>}
+                  <div className="account-profile-row-actions">
+                    {isEditing ? <>
+                      <button type="button" className="account-profile-cancel" onClick={() => cancelProfileField(field)} disabled={profileBusy} aria-label={`Cancel ${labels[field]} edit`} title="Cancel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                      </button>
+                      <button type="button" className="account-profile-save" onClick={() => void saveProfileField(field)} disabled={profileBusy} aria-label={`Save ${labels[field]}`} title={profileBusy ? "Saving" : "Save"}>
+                        {profileBusy ? <span className="account-profile-saving" aria-hidden="true" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                      </button>
+                    </> : <button type="button" className="account-profile-edit" aria-label={`Edit ${labels[field]}`} title={`Edit ${labels[field]}`} onClick={() => {
+                      setProfileDraft((current) => ({ ...current, [field]: values[field] === "Not set" ? "" : values[field] }));
+                      setEditingProfileFields((current) => new Set(current).add(field));
+                      setProfileMessage(null);
+                    }}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6.5 3 3M4 20l4.3-.9L19.2 8.2a2.12 2.12 0 0 0-3-3L5.3 16.1 4 20Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    </button>}
+                  </div>
+                </dd>
+              </div>;
+            })}
           </dl>
-          <p className="account-page-muted">Profile editing and account privacy controls will be managed here.</p>
         </section>
 
         <section id="account-trees" className="account-page-card account-trees-card">
@@ -186,7 +289,7 @@ export default function AccountPage() {
             </div>
             <button type="button" className="control-button control-button-lime account-new-tree-button" onClick={startNewTree}>New tree</button>
           </div>
-          {loadingTrees && <p className="account-page-muted">Loading family trees…</p>}
+          {loadingTrees && <p className="account-page-muted">Loading family treesâ€¦</p>}
           {treeError && <p className="account-page-error" role="alert">{treeError}</p>}
           {!loadingTrees && !treeError && trees.length === 0 && <p className="account-page-muted">No saved family trees yet. Import one from the family tree view.</p>}
           <div className="account-tree-list">
@@ -194,12 +297,13 @@ export default function AccountPage() {
               <article className="account-tree-item" key={tree.id}>
                 <div>
                   <h3>{tree.title}</h3>
-                  <small>{tree.sourceFormat || "native"} · Updated {formatUpdatedAt(tree.updatedAt)}</small>
+                  <small>{tree.sourceFormat || "native"} {"\u00B7"} Updated {formatUpdatedAt(tree.updatedAt)}</small>
                 </div>
                 <div className="account-tree-actions">
+                <button type="button" className="account-tree-edit account-icon-button" onClick={() => void navigate({ to: "/account/trees/$treeId", params: { treeId: tree.id } })} aria-label={`Edit ${tree.title}`} title="Edit family tree"><Pencil aria-hidden="true" /></button>
                 <button type="button" className="account-tree-open" onClick={() => openTree(tree.id)}>Open</button>
                 <button type="button" className="account-tree-delete" onClick={() => setTreeToDelete(tree)} disabled={deletingTreeId === tree.id}>
-                  {deletingTreeId === tree.id ? "Deleting…" : "Delete"}
+                  {deletingTreeId === tree.id ? "Deletingâ€¦" : "Delete"}
                 </button>
                 </div>
               </article>
@@ -209,14 +313,15 @@ export default function AccountPage() {
         <McpConnections key={session.data.user.id} />
         </div>
       </div>
+      {profileMessage && <GedFlowToast kind={profileMessage.includes("could not") || profileMessage.includes("valid") || profileMessage.includes("Use 3") || profileMessage.includes("verification") ? "error" : "success"} message={profileMessage} />}
       <ConfirmDialog
         open={treeToDelete !== null}
-        title={treeToDelete ? `Delete “${treeToDelete.title}”?` : "Delete family tree?"}
+        title={treeToDelete ? `Delete \u201C${treeToDelete.title}\u201D?` : "Delete family tree?"}
         message="This cannot be undone."
         confirmLabel="Delete"
         cancelLabel="Cancel"
         busy={treeToDelete !== null && deletingTreeId === treeToDelete.id}
-        busyLabel="Deleting…"
+        busyLabel="Deletingâ€¦"
         onCancel={() => {
           if (!deletingTreeId) setTreeToDelete(null);
         }}

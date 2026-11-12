@@ -11,6 +11,15 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as DocsRouteImport } from './routes/docs'
+import { Route as EditorRouteImport } from './routes/editor'
+import { Route as DocsIndexRouteImport } from './routes/docs.index'
+import { Route as DocsEditorRouteImport } from './routes/docs.editor'
+import { Route as DocsFormatRouteImport } from './routes/docs.format'
+import { Route as DocsHistoryRouteImport } from './routes/docs.history'
+import { Route as DocsMcpRouteImport } from './routes/docs.mcp'
+import { Route as DocsSelfHostingRouteImport } from './routes/docs.self-hosting'
+import { Route as AccountTreesTreeIdRouteImport } from './routes/account_.trees.$treeId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +31,138 @@ const AccountRoute = AccountRouteImport.update({
   path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EditorRoute = EditorRouteImport.update({
+  id: '/editor',
+  path: '/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsIndexRoute = DocsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsEditorRoute = DocsEditorRouteImport.update({
+  id: '/editor',
+  path: '/editor',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsFormatRoute = DocsFormatRouteImport.update({
+  id: '/format',
+  path: '/format',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsHistoryRoute = DocsHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsMcpRoute = DocsMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsSelfHostingRoute = DocsSelfHostingRouteImport.update({
+  id: '/self-hosting',
+  path: '/self-hosting',
+  getParentRoute: () => DocsRoute,
+} as any)
+const AccountTreesTreeIdRoute = AccountTreesTreeIdRouteImport.update({
+  id: '/account_/trees/$treeId',
+  path: '/account/trees/$treeId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/editor': typeof EditorRoute
+  '/docs/editor': typeof DocsEditorRoute
+  '/docs/format': typeof DocsFormatRoute
+  '/docs/history': typeof DocsHistoryRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs/': typeof DocsIndexRoute
+  '/account/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/editor': typeof EditorRoute
+  '/docs/editor': typeof DocsEditorRoute
+  '/docs/format': typeof DocsFormatRoute
+  '/docs/history': typeof DocsHistoryRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs': typeof DocsIndexRoute
+  '/account/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/editor': typeof EditorRoute
+  '/docs/editor': typeof DocsEditorRoute
+  '/docs/format': typeof DocsFormatRoute
+  '/docs/history': typeof DocsHistoryRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs/': typeof DocsIndexRoute
+  '/account_/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/account'
+  fullPaths:
+    | '/'
+    | '/account'
+    | '/docs'
+    | '/editor'
+    | '/docs/editor'
+    | '/docs/format'
+    | '/docs/history'
+    | '/docs/mcp'
+    | '/docs/self-hosting'
+    | '/docs/'
+    | '/account/trees/$treeId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/account'
-  id: '__root__' | '/' | '/account'
+  to:
+    | '/'
+    | '/account'
+    | '/editor'
+    | '/docs/editor'
+    | '/docs/format'
+    | '/docs/history'
+    | '/docs/mcp'
+    | '/docs/self-hosting'
+    | '/docs'
+    | '/account/trees/$treeId'
+  id:
+    | '__root__'
+    | '/'
+    | '/account'
+    | '/docs'
+    | '/editor'
+    | '/docs/editor'
+    | '/docs/format'
+    | '/docs/history'
+    | '/docs/mcp'
+    | '/docs/self-hosting'
+    | '/docs/'
+    | '/account_/trees/$treeId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
+  DocsRoute: typeof DocsRouteWithChildren
+  EditorRoute: typeof EditorRoute
+  AccountTreesTreeIdRoute: typeof AccountTreesTreeIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +181,98 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/editor': {
+      id: '/editor'
+      path: '/editor'
+      fullPath: '/editor'
+      preLoaderRoute: typeof EditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs/': {
+      id: '/docs/'
+      path: '/'
+      fullPath: '/docs/'
+      preLoaderRoute: typeof DocsIndexRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/editor': {
+      id: '/docs/editor'
+      path: '/editor'
+      fullPath: '/docs/editor'
+      preLoaderRoute: typeof DocsEditorRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/format': {
+      id: '/docs/format'
+      path: '/format'
+      fullPath: '/docs/format'
+      preLoaderRoute: typeof DocsFormatRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/history': {
+      id: '/docs/history'
+      path: '/history'
+      fullPath: '/docs/history'
+      preLoaderRoute: typeof DocsHistoryRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/mcp': {
+      id: '/docs/mcp'
+      path: '/mcp'
+      fullPath: '/docs/mcp'
+      preLoaderRoute: typeof DocsMcpRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/self-hosting': {
+      id: '/docs/self-hosting'
+      path: '/self-hosting'
+      fullPath: '/docs/self-hosting'
+      preLoaderRoute: typeof DocsSelfHostingRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/account_/trees/$treeId': {
+      id: '/account_/trees/$treeId'
+      path: '/account/trees/$treeId'
+      fullPath: '/account/trees/$treeId'
+      preLoaderRoute: typeof AccountTreesTreeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
+
+interface DocsRouteChildren {
+  DocsEditorRoute: typeof DocsEditorRoute
+  DocsFormatRoute: typeof DocsFormatRoute
+  DocsHistoryRoute: typeof DocsHistoryRoute
+  DocsMcpRoute: typeof DocsMcpRoute
+  DocsSelfHostingRoute: typeof DocsSelfHostingRoute
+  DocsIndexRoute: typeof DocsIndexRoute
+}
+
+const DocsRouteChildren: DocsRouteChildren = {
+  DocsEditorRoute: DocsEditorRoute,
+  DocsFormatRoute: DocsFormatRoute,
+  DocsHistoryRoute: DocsHistoryRoute,
+  DocsMcpRoute: DocsMcpRoute,
+  DocsSelfHostingRoute: DocsSelfHostingRoute,
+  DocsIndexRoute: DocsIndexRoute,
+}
+
+const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
+  DocsRoute: DocsRouteWithChildren,
+  EditorRoute: EditorRoute,
+  AccountTreesTreeIdRoute: AccountTreesTreeIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

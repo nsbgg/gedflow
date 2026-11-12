@@ -1,3 +1,3 @@
-export function getChartLifecycleKey(personCount: number): "empty" | "populated" {
-  return personCount === 0 ? "empty" : "populated";
+export function getChartLifecycleKey(isLoading: boolean, resetVersion: number): string {
+  return isLoading ? "loading" : `ready:${resetVersion}`;
 }

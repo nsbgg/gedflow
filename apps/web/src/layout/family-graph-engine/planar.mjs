@@ -1,7 +1,7 @@
 import Logic from './solver.mjs';
 import Kiwi from './position-solver.mjs';
 import { countAbstractCrossings } from './abstract-crossings.mjs';
-import { countUnexpectedFamilyPathJunctions, countPathCrossings, countPathCrossingsTouching, findConflictingPathPairs, findFamilyPathJunctions, findHorizontalOverlaps, findPathCrossings, findUnexpectedFamilyPathJunctions, optimizeBusLanes, routeScore, separateOverlappingBuses } from './route-optimization.mjs';
+import { avoidCardsOnPaths, countUnexpectedFamilyPathJunctions, countPathCrossings, countPathCrossingsTouching, findCardPathCollisions, findConflictingPathPairs, findFamilyPathJunctions, findHorizontalOverlaps, findPathCrossings, findUnexpectedFamilyPathJunctions, optimizeBusLanes, optimizePartnerPaths, routeScore, separateOverlappingBuses } from './route-optimization.mjs';
 
 // Exact left-to-right constraints; no person is copied or relationship removed.
 /** @param {string | null} rootId @param {{annealAttempts?: number, annealSeed?: number, annealPeakTemperature?: number, annealFloorTemperature?: number, annealCycle?: number, shouldCancel?: () => boolean, crossingScorer?: (edges: any[], focus?: Set<any> | null) => number, routeCounter?: (paths: any[], focus?: any[] | null) => number, seedPositions?: Map<string, number>, ancestorPolishPasses?: number, onStage?: (stage: string) => void}} searchOptions */
@@ -16,7 +16,23 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
   if(!nodes.length || families.some(f=>f.spouses.length>2))return null;
   const byId=new Map(nodes.map(p=>[p.id,p])), parent=new Map(nodes.map(p=>[p.id,p.id]));
   const find=id=>parent.get(id)===id?id:find(parent.get(id));
-  for(const f of families)for(const id of f.spouses.slice(1))parent.set(find(id),find(f.spouses[0]));
+  const childrenByParent=new Map(nodes.map(p=>[p.id,new Set()]));
+  for(const f of families)for(const spouse of f.spouses)
+    for(const child of f.children)childrenByParent.get(spouse)?.add(child);
+  const isAncestor=(ancestor,descendant)=>{
+    const pending=[ancestor],seen=new Set(pending);
+    for(let i=0;i<pending.length;i++)for(const child of childrenByParent.get(pending[i])||[]){
+      if(child===descendant)return true;
+      if(!seen.has(child)){seen.add(child);pending.push(child);}
+    }
+    return false;
+  };
+  // A partnership between an ancestor and a descendant is still a relation,
+  // but joining their cards into one partner block would collapse generations.
+  for(const f of families)for(const id of f.spouses.slice(1)){
+    const first=f.spouses[0];
+    if(!isAncestor(first,id)&&!isAncestor(id,first))parent.set(find(id),find(first));
+  }
   const groups=new Map();
   for(const p of nodes){const id=find(p.id);if(!groups.has(id))groups.set(id,{id,members:[],adj:[],rank:null});groups.get(id).members.push(p.id);}
   const group=id=>groups.get(find(id));
@@ -32,7 +48,9 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
   }
   for(const g of groups.values()){
     const links=new Map(g.members.map(id=>[id,new Set()]));
-    for(const f of families)if(f.spouses.length===2 && group(f.spouses[0])===g){const [a,b]=f.spouses;links.get(a).add(b);links.get(b).add(a);}
+    for(const f of families)if(f.spouses.length===2 && f.spouses.every(id=>group(id)===g)){
+      const [a,b]=f.spouses;links.get(a).add(b);links.get(b).add(a);
+    }
     if(g.members.length>1){
       if(largeModel){
         // Large historical GEDCOM files can contain remarriage meshes rather
@@ -904,6 +922,20 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
     checkCancellation();
     updateChildRelationOffsets();
     paths.length=0;unions.length=0;
+    const remotePartners=new Map();
+    for(const routes of rowRoutes)for(const {f,ps} of routes){
+      if(ps.length!==2||ps[0].rank===ps[1].rank&&Math.abs(ps[1].x-ps[0].x-step)<0.01)continue;
+      for(const person of ps){
+        if(!remotePartners.has(person.id))remotePartners.set(person.id,[]);
+        remotePartners.get(person.id).push(f.id);
+      }
+    }
+    for(const families of remotePartners.values())families.sort();
+    const remoteAnchorY=(person,familyId)=>{
+      const families=remotePartners.get(person.id);
+      const slot=families.indexOf(familyId)+1;
+      return person.y-boxH/2+6+slot*(boxH/2-12)/(families.length+1);
+    };
     for(const routes of rowRoutes)for(const a of routes){
       a.kids=familyChildren(a.f);
       a.lo=Math.min(a.x,...a.kids.map(p=>p.x));
@@ -911,8 +943,23 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
       const {f,ps,x,kids}=a;let uy=ps[0].y;
       if(ps.length===1)uy+=boxH/2;
       if(ps.length===2){
-        if(Math.abs(ps[1].x-ps[0].x-step)<0.01)push(f,'partner',[[ps[0].x+boxW/2,uy],[ps[1].x-boxW/2,uy]],{person_ids:[...f.spouses,...f.children]});
-        else {uy-=boxH/2+24;push(f,'partner',[[ps[0].x,ps[0].y-boxH/2],[ps[0].x,uy],[ps[1].x,uy],[ps[1].x,ps[1].y-boxH/2]],{person_ids:[...f.spouses,...f.children]});}
+        const left=ps[0],right=ps[1];
+        const startX=left.x+boxW/2,endX=right.x-boxW/2;
+        if(left.rank===right.rank&&Math.abs(right.x-left.x-step)<0.01){
+          push(f,'partner',[[startX,left.y],[endX,right.y]],{person_ids:[...f.spouses,...f.children]});
+        }else{
+          // Even an unusual partnership across generations attaches to the
+          // facing sides of both cards. Only the middle of its route goes above
+          // the cards; the card endpoints must never jump to their top edges.
+          uy=Math.min(left.y,right.y)-boxH/2-24;
+          // Separate side slots keep this short horizontal lead distinct from
+          // a direct link to another partner on the same side.
+          const startY=remoteAnchorY(left,f.id),endY=remoteAnchorY(right,f.id);
+          const lead=12;
+          push(f,'partner',[[startX,startY],[startX+lead,startY],[startX+lead,uy],
+            [endX-lead,uy],[endX-lead,endY],[endX,endY]],
+            {person_ids:[...f.spouses,...f.children]});
+        }
       }
       unions.push({id:f.id,x,y:uy,status:f.status});
       if(kids.length){
@@ -3026,6 +3073,116 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
       Math.abs(current.length-previousRouteScore.length)<0.001)break;
     previousRouteScore=current;
   }
+  // A card in the middle of an unrelated relation is clearer when the card
+  // can use a free slot in its own generation. Rebuild every relation for each
+  // trial so moving somebody's card cannot leave their own links behind.
+  for(let move=0;move<8;move++){
+    const blocked=findCardPathCollisions(paths,nodes,boxW,boxH);
+    if(!blocked.length)break;
+    const baseline=routeScore(paths,scoreRouteCrossings);
+    const originalPaths=paths.slice(),originalUnions=unions.slice();
+    let choice=null;
+    const consider=option=>{
+      refreshRouteGeometry();
+      rebuildPaths();
+      const remaining=findCardPathCollisions(paths,nodes,boxW,boxH).length;
+      if(remaining>=blocked.length)return;
+      const score=routeScore(paths,scoreRouteCrossings,baseline.crossings);
+      if(score.crossings<=baseline.crossings&&score.length<=baseline.length+4*step&&
+        (!choice||remaining<choice.remaining||
+          (remaining===choice.remaining&&(score.crossings<choice.score.crossings||
+            (score.crossings===choice.score.crossings&&score.length<choice.score.length)))))
+        choice={...option,remaining,score};
+    };
+    for(const {node} of blocked){
+      const cardGroup=group(node.id);
+      if(!cardGroup)continue;
+      const row=rows[cardGroup.rank];
+      if(!row)continue;
+      const currentX=node.x;
+      // With three partners, the blocker can be between the two people whose
+      // relation crosses it. Swap their slots before shifting the whole group.
+      if(cardGroup.members.length>2){
+        const first=cardGroup.members.indexOf(node.id);
+        for(let second=0;second<cardGroup.members.length;second++){
+          if(second===first)continue;
+          const other=byId.get(cardGroup.members[second]);
+          [node.x,other.x]=[other.x,node.x];
+          [cardGroup.members[first],cardGroup.members[second]]=
+            [cardGroup.members[second],cardGroup.members[first]];
+          consider({cardGroup,swap:[node.id,other.id]});
+          [node.x,other.x]=[other.x,node.x];
+          [cardGroup.members[first],cardGroup.members[second]]=
+            [cardGroup.members[second],cardGroup.members[first]];
+        }
+      }
+      const memberXs=new Map(cardGroup.members.map(id=>[id,byId.get(id).x]));
+      const neighbours=row.flatMap(value=>value.members.map(id=>byId.get(id)))
+        .filter(value=>value&&!memberXs.has(value.id)&&Math.abs(value.x-currentX)<=4*step);
+      const candidates=new Set([currentX-step,currentX+step]);
+      for(const neighbour of neighbours){candidates.add(neighbour.x-step);candidates.add(neighbour.x+step);}
+      const tried=[0,0];
+      for(const x of [...candidates].sort((a,b)=>Math.abs(a-currentX)-Math.abs(b-currentX))){
+        const dx=x-currentX;
+        if(Math.abs(dx)>4*step||Math.min(...memberXs.values())+dx<boxW/2+40)continue;
+        for(const [id,oldX] of memberXs)byId.get(id).x=oldX+dx;
+        if(!rowCardsDoNotOverlap(row)){
+          for(const [id,oldX] of memberXs)byId.get(id).x=oldX;
+          continue;
+        }
+        const side=x<currentX?0:1;
+        if(tried[side]++>=2){
+          for(const [id,oldX] of memberXs)byId.get(id).x=oldX;
+          continue;
+        }
+        consider({cardGroup,dx});
+        for(const [id,oldX] of memberXs)byId.get(id).x=oldX;
+      }
+    }
+    if(!choice){
+      refreshRouteGeometry();
+      paths.splice(0,paths.length,...originalPaths);
+      unions.splice(0,unions.length,...originalUnions);
+      break;
+    }
+    const movedGroup=choice.cardGroup,row=rows[movedGroup.rank];
+    const originalRow=row.slice();
+    const applyChoice=()=>{
+      if(choice.swap){
+        const [firstId,secondId]=choice.swap;
+        const first=byId.get(firstId),second=byId.get(secondId);
+        [first.x,second.x]=[second.x,first.x];
+        const a=movedGroup.members.indexOf(firstId),b=movedGroup.members.indexOf(secondId);
+        [movedGroup.members[a],movedGroup.members[b]]=[movedGroup.members[b],movedGroup.members[a]];
+      }else{
+        for(const id of movedGroup.members)byId.get(id).x+=choice.dx;
+      }
+    };
+    applyChoice();
+    if(!choice.swap){
+      row.splice(row.indexOf(movedGroup),1);
+      const leftEdge=value=>Math.min(...value.members.map(id=>byId.get(id).x));
+      let insert=row.findIndex(value=>leftEdge(value)>leftEdge(movedGroup));
+      if(insert<0)insert=row.length;
+      row.splice(insert,0,movedGroup);
+    }
+    refreshRouteGeometry();
+    rebuildPaths();
+    optimizeBusLanes(paths,nodes,boxH,3,0,baseline.crossings,1500,scoreRouteCrossings);
+    separateOverlappingBuses(paths,nodes,boxH,scoreRouteCrossings);
+    if(scoreRouteCrossings(paths)>baseline.crossings||
+      findCardPathCollisions(paths,nodes,boxW,boxH).length>=blocked.length){
+      if(choice.swap)applyChoice();
+      else for(const id of movedGroup.members)byId.get(id).x-=choice.dx;
+      row.splice(0,row.length,...originalRow);
+      refreshRouteGeometry();
+      paths.splice(0,paths.length,...originalPaths);
+      unions.splice(0,unions.length,...originalUnions);
+      break;
+    }
+  }
+  avoidCardsOnPaths(paths,nodes,boxW,boxH,scoreRouteCrossings);
+  optimizePartnerPaths(paths,nodes,boxW,boxH,scoreRouteCrossings);
   const debugCrossings=crossingPoints();
   const debugFamilyJunctions=familyJunctionPoints();
   const warnings=[...(model.warnings||[])];
@@ -3033,5 +3190,9 @@ export function planarFamily(model, gap = 48, layoutMode = 'detailed', rootId = 
   if([...groups.values()].some(g=>g.members.length>3))warnings.push('A person with three partners has only two immediate neighbours; all partners remain together, with the extra partnership routed above their group.');
   for(const f of families)if(!f.spouses.length)warnings.push(`Family ${f.id} has no recorded parent; its children remain visible without parent links.`);
   searchOptions.onStage?.('complete');
-  return {nodes,paths,unions,boxW,boxH,width,height:y,mode:'compact',warnings,crossings:debugCrossings.length,debugCrossings,debugFamilyJunctions};
+  let routedWidth=width;
+  for(const node of nodes)routedWidth=Math.max(routedWidth,node.x+boxW/2+40);
+  for(const path of paths)for(const point of path.points)
+    routedWidth=Math.max(routedWidth,point[0]+40);
+  return {nodes,paths,unions,boxW,boxH,width:routedWidth,height:y,mode:'compact',warnings,crossings:debugCrossings.length,debugCrossings,debugFamilyJunctions};
 }

@@ -97,6 +97,7 @@ export function setupZoom(el: any, props: ZoomProps = {}) {
   const zoom = d3.zoom().on("zoom", (props.onZoom || zoomed))
 
   d3.select(el).call(zoom)
+  d3.select(el).on("dblclick.zoom", null)
   el.__zoomObj = zoom
 
   if (props.zoom_polite) zoom.filter(zoomFilter)

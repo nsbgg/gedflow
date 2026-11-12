@@ -49,6 +49,29 @@ describe("canonical genealogy model", () => {
     expect(relation?.personIds).toEqual(["I1", "I2"]);
   });
 
+  test("imports inline GEDCOM image files as the person's card portrait", () => {
+    const imported = parseGedcom([
+      "0 @I1@ INDI",
+      "1 NAME Homer /Simpson/",
+      "1 OBJE",
+      "2 FORM URL",
+      "2 FILE https://cdn.example.test/homer.webp",
+      "1 OBJE",
+      "2 FORM URL",
+      "2 FILE https://example.test/homer-biography",
+      "0 TRLR",
+    ].join("\n"));
+    const homer = imported[0];
+
+    expect(homer.data.avatar).toBe("https://cdn.example.test/homer.webp");
+    expect(homer.data.images).toEqual([{ src: "https://cdn.example.test/homer.webp", name: "Character portrait" }]);
+    expect(homer.data.media).toEqual([]);
+
+    const restored = parseGedflowJson(createGedflowJson(imported))[0];
+    expect(restored.data.avatar).toBe("https://cdn.example.test/homer.webp");
+    expect(restored.data.images).toHaveLength(1);
+  });
+
   test("represents relationships separately from chart rels", () => {
     const model = toCanonicalGenealogyTree(sample);
     expect(model.people).toHaveLength(3);
@@ -62,12 +85,16 @@ describe("canonical genealogy model", () => {
 
   test("writes and reads the canonical GedFlow JSON envelope", () => {
     const document = createGedflowJson(sample);
-    expect(document.version).toBe(2);
+    expect(document.version).toBe(3);
+    expect(document.about.format).toBe("GedFlow JSON");
     expect("relationships" in document).toBe(true);
     const imported = parseGedflowJson(document);
     expect(imported).toHaveLength(3);
     expect(imported.find(person => person.id === "child")?.data.images).toHaveLength(1);
     expect(imported.find(person => person.id === "child")?.rels.parents).toEqual(["parent", "other-parent"]);
+
+    const { about: _about, ...v2Document } = document;
+    expect(parseGedflowJson({ ...v2Document, version: 2 })).toHaveLength(3);
   });
 
   test("keeps relationship IDs unique when one GEDCOM family yields multiple facts", () => {

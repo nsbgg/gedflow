@@ -2,7 +2,10 @@ import { z } from "zod";
 
 export const canonicalDocument = z.object({
   format: z.literal("gedflow"),
-  version: z.literal(2),
+  // The v3 interchange format adds descriptive metadata (`about`) while
+  // retaining the same canonical tree payload as v2. Accept both versions
+  // so newer clients can save imported trees to an account.
+  version: z.union([z.literal(2), z.literal(3)]),
   tree: z.object({ title: z.string().min(1) }).passthrough(),
   people: z.array(z.object({
     id: z.string().min(1),

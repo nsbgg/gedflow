@@ -21,7 +21,7 @@ type ParsedRecord = {
 };
 
 type FamilyLink = { familyId: string; role: "spouse" | "child"; pedigree?: string; adoptionBy?: string; status?: string };
-type ParsedPerson = ParsedRecord & { data: Record<string, unknown>; rels: Datum["rels"]; familyLinks: FamilyLink[] };
+type ParsedPerson = ParsedRecord & { data: Record<string, unknown>; rels: Datum["rels"]; familyLinks: FamilyLink[]; images: Array<{ src: string; name: string }> };
 type ParsedFamily = ParsedRecord & { spouses: string[]; children: string[] };
 type CurrentRecord = { type: "person"; value: ParsedPerson } | { type: "family"; value: ParsedFamily } | null;
 
@@ -60,6 +60,7 @@ export function parseGedcom(gedText: string): Data {
   let currentEvent: GedcomEvent | null = null;
   let currentNote = "";
   let currentFamilyLink: FamilyLink | null = null;
+  let currentPersonImage: { src: string; name: string } | null = null;
 
   for (const line of gedText.split(/\r?\n/)) {
     const parsed = parseLine(line);
@@ -69,9 +70,10 @@ export function parseGedcom(gedText: string): Data {
       currentEvent = null;
       currentNote = "";
       currentFamilyLink = null;
+      currentPersonImage = null;
       if (parsed.xref && parsed.tag === "INDI") {
         const id = cleanId(parsed.xref);
-        individuals[id] = { ...newRecord(id), data: {}, rels: { parents: [], spouses: [], children: [] }, familyLinks: [] };
+        individuals[id] = { ...newRecord(id), data: {}, rels: { parents: [], spouses: [], children: [] }, familyLinks: [], images: [] };
         current = { type: "person", value: individuals[id] };
       } else if (parsed.xref && parsed.tag === "FAM") {
         const id = cleanId(parsed.xref);
@@ -86,6 +88,8 @@ export function parseGedcom(gedText: string): Data {
 
     if (current.type === "person") {
       const person = record as ParsedPerson;
+      if (parsed.level === 1) currentPersonImage = null;
+      if (parsed.level === 1 && !personEventTags.has(parsed.tag)) currentEvent = null;
       if (parsed.level === 1 && parsed.tag !== "FAMC") currentFamilyLink = null;
       if (parsed.level === 1 && parsed.tag === "NAME") person.data.name = parsed.value;
       else if (parsed.level === 1 && parsed.tag === "SEX") person.data.gender = parsed.value;
@@ -109,7 +113,21 @@ export function parseGedcom(gedText: string): Data {
         currentNote = parsed.value;
         person.notes.push(currentNote);
       } else if (parsed.level === 1 && parsed.tag === "SOUR") addReference(person, "sources", parsed.value);
-      else if (parsed.level === 1 && parsed.tag === "OBJE") addReference(person, "media", parsed.value);
+      else if (parsed.level === 1 && parsed.tag === "OBJE") {
+        if (parsed.value) addReference(person, "media", parsed.value);
+        else currentPersonImage = { src: "", name: "Character portrait" };
+      }
+      else if (parsed.level >= 2 && currentPersonImage && parsed.tag === "FILE") {
+        const src = parsed.value.trim();
+        // GEDCOM OBJE records can also contain links to biographies, email
+        // addresses, and other media. Only treat actual image URLs as avatars.
+        if (/^https?:\/\//i.test(src) && /\.(?:avif|gif|jpe?g|png|svg|webp)(?:[?#].*)?$/i.test(src)) {
+          currentPersonImage.src = src;
+          person.images.push(currentPersonImage);
+          if (!person.data.avatar) person.data.avatar = src;
+        }
+        currentPersonImage = null;
+      }
       else if (parsed.level === 2 && currentEvent && parsed.tag === "DATE") currentEvent.date = parsed.value;
       else if (parsed.level === 2 && currentEvent && parsed.tag === "PLAC") currentEvent.place = parsed.value;
       else if (parsed.level === 2 && currentEvent && parsed.tag === "NOTE") currentEvent.notes = [...(currentEvent.notes || []), parsed.value];
@@ -126,6 +144,7 @@ export function parseGedcom(gedText: string): Data {
       } else if (parsed.level <= 2) addCustomTag(person, parsed.tag, parsed.value);
     } else {
       const family = record as ParsedFamily;
+      if (parsed.level === 1 && !familyEventTags.has(parsed.tag)) currentEvent = null;
       if (parsed.level === 1 && (parsed.tag === "HUSB" || parsed.tag === "WIFE")) family.spouses.push(cleanId(parsed.value));
       else if (parsed.level === 1 && parsed.tag === "CHIL") family.children.push(cleanId(parsed.value));
       else if (parsed.level === 1 && familyEventTags.has(parsed.tag)) {
@@ -227,7 +246,7 @@ export function parseGedcom(gedText: string): Data {
 
   return people.map((person): Datum => ({
     id: person.id,
-    data: { ...person.data, gender: person.data.gender === "M" ? "M" : person.data.gender === "F" ? "F" : "U", birthday: person.data.birthday || person.events.find((event) => event.type === "BIRT")?.date || "", gedcomId: `@${person.id}@`, events: person.events, notes: person.notes, sources: person.sources, media: person.media, customTags: person.customTags, rawGedcom: person.rawGedcom },
+    data: { ...person.data, images: person.images, gender: person.data.gender === "M" ? "M" : person.data.gender === "F" ? "F" : "U", birthday: person.data.birthday || person.events.find((event) => event.type === "BIRT")?.date || "", gedcomId: `@${person.id}@`, events: person.events, notes: person.notes, sources: person.sources, media: person.media, customTags: person.customTags, rawGedcom: person.rawGedcom },
     rels: person.rels,
   }));
 }

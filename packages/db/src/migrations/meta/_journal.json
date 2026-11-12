@@ -22,6 +22,27 @@
       "when": 1792742400000,
       "tag": "0002_mcp_tokens_and_tree_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1793010432311,
+      "tag": "0003_tree_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1793011861864,
+      "tag": "0004_history_objects",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1793701200000,
+      "tag": "0005_username_auth",
+      "breakpoints": true
     }
   ]
 }

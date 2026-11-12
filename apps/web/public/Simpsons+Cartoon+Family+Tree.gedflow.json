@@ -1,0 +1,1209 @@
+{
+  "format": "gedflow",
+  "version": 3,
+  "about": {
+    "application": "GedFlow",
+    "format": "GedFlow JSON",
+    "description": "An open JSON format for family trees, including people, relationships, and image references.",
+    "website": "https://example.com/gedflow/"
+  },
+  "tree": {
+    "title": "The Simpsons Family Tree"
+  },
+  "people": [
+    {
+      "id": "Abraham_Simpson",
+      "gender": "M",
+      "names": [
+        {
+          "value": "Abraham Simpson",
+          "type": "birth",
+          "original": "Abraham /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Abraham /Simpson/",
+        "firstName": "Abraham",
+        "lastName": "Simpson",
+        "gender": "M",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Abraham_Simpson",
+              "Mona_Simpson"
+            ],
+            "familyId": "@F0002@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Abraham_Simpson",
+              "Mona_Simpson",
+              "Homer_Simpson"
+            ],
+            "familyId": "@F0002@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Abraham_Simpson@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Abraham_Simpson@ INDI",
+          "1 NAME Abraham /Simpson/",
+          "2 GIVN Abraham",
+          "2 SURN Simpson",
+          "1 SEX M",
+          "1 FAMS @F0002@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:05:36"
+        ]
+      }
+    },
+    {
+      "id": "Bart_Simpson",
+      "gender": "M",
+      "names": [
+        {
+          "value": "Bart Simpson",
+          "type": "birth",
+          "original": "Bart /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [
+        {
+          "type": "BIRT",
+          "date": "1 APR",
+          "notes": [
+            "The Bart Book lists April 1. The episode \"Simpsorama\" gives February 23, so the series has conflicting birthday references. No stable birth year is established because the series uses a floating timeline."
+          ],
+          "sources": [
+            "https://simpsonswiki.com/wiki/Bart_Simpson"
+          ]
+        }
+      ],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Bart /Simpson/",
+        "firstName": "Bart",
+        "lastName": "Simpson",
+        "gender": "M",
+        "avatar": "/gf.png",
+        "relations": [
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Bart_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "1 APR",
+        "gedcomId": "@Bart_Simpson@",
+        "events": [
+          {
+            "type": "BIRT",
+            "date": "1 APR",
+            "notes": [
+              "The Bart Book lists April 1. The episode \"Simpsorama\" gives February 23, so the series has conflicting birthday references. No stable birth year is established because the series uses a floating timeline."
+            ],
+            "sources": [
+              "https://simpsonswiki.com/wiki/Bart_Simpson"
+            ]
+          }
+        ],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Bart_Simpson@ INDI",
+          "1 NAME Bart /Simpson/",
+          "2 GIVN Bart",
+          "2 SURN Simpson",
+          "1 SEX M",
+          "1 FAMC @F0000@",
+          "1 BIRT",
+          "2 DATE 1 APR",
+          "2 NOTE The Bart Book lists April 1. The episode \"Simpsorama\" gives February 23, so the series has conflicting birthday references. No stable birth year is established because the series uses a floating timeline.",
+          "2 SOUR https://simpsonswiki.com/wiki/Bart_Simpson",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:04:14"
+        ]
+      }
+    },
+    {
+      "id": "Clancy_Bouvier",
+      "gender": "M",
+      "names": [
+        {
+          "value": "Clancy Bouvier",
+          "type": "birth",
+          "original": "Clancy /Bouvier/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Clancy /Bouvier/",
+        "firstName": "Clancy",
+        "lastName": "Bouvier",
+        "gender": "M",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Patty_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Selma_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Marge_Simpson"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Clancy_Bouvier@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Clancy_Bouvier@ INDI",
+          "1 NAME Clancy /Bouvier/",
+          "2 GIVN Clancy",
+          "2 SURN Bouvier",
+          "1 SEX M",
+          "1 FAMS @F0003@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:13:45"
+        ]
+      }
+    },
+    {
+      "id": "Homer_Simpson",
+      "gender": "M",
+      "names": [
+        {
+          "value": "Homer Simpson",
+          "type": "birth",
+          "original": "Homer /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [
+        {
+          "type": "BIRT",
+          "date": "12 MAY 1956",
+          "notes": [
+            "Shown on Homer's driver's license in \"Duffless\" (S04E16); the series later uses a floating timeline, so the year is episode-specific."
+          ],
+          "sources": [
+            "https://www.simpsonsarchive.com/episodes/9F14.html"
+          ]
+        }
+      ],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Homer /Simpson/",
+        "firstName": "Homer",
+        "lastName": "Simpson",
+        "gender": "M",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Bart_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Maggie_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Lisa_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Abraham_Simpson",
+              "Mona_Simpson",
+              "Homer_Simpson"
+            ],
+            "familyId": "@F0002@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "12 MAY 1956",
+        "gedcomId": "@Homer_Simpson@",
+        "events": [
+          {
+            "type": "BIRT",
+            "date": "12 MAY 1956",
+            "notes": [
+              "Shown on Homer's driver's license in \"Duffless\" (S04E16); the series later uses a floating timeline, so the year is episode-specific."
+            ],
+            "sources": [
+              "https://www.simpsonsarchive.com/episodes/9F14.html"
+            ]
+          }
+        ],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Homer_Simpson@ INDI",
+          "1 NAME Homer /Simpson/",
+          "2 GIVN Homer",
+          "2 SURN Simpson",
+          "1 SEX M",
+          "1 FAMC @F0002@",
+          "1 FAMS @F0000@",
+          "1 BIRT",
+          "2 DATE 12 MAY 1956",
+          "2 NOTE Shown on Homer's driver's license in \"Duffless\" (S04E16); the series later uses a floating timeline, so the year is episode-specific.",
+          "2 SOUR https://www.simpsonsarchive.com/episodes/9F14.html",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:05:36"
+        ]
+      }
+    },
+    {
+      "id": "Jacqueline_Bouvier",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Jacqueline Bouvier",
+          "type": "birth",
+          "original": "Jacqueline /Bouvier/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Jacqueline /Bouvier/",
+        "firstName": "Jacqueline",
+        "lastName": "Bouvier",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Patty_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Selma_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Marge_Simpson"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Jacqueline_Bouvier@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Jacqueline_Bouvier@ INDI",
+          "1 NAME Jacqueline /Bouvier/",
+          "2 GIVN Jacqueline",
+          "2 SURN Bouvier",
+          "1 SEX F",
+          "1 FAMS @F0003@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:13:45"
+        ]
+      }
+    },
+    {
+      "id": "Lisa_Simpson",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Lisa Simpson",
+          "type": "birth",
+          "original": "Lisa /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [
+        {
+          "type": "BIRT",
+          "date": "9 MAY",
+          "notes": [
+            "May 9 is supported by the date shown on Lisa's calendar in \"Mr. Lisa's Opus\" and by the birthday calculation based on The Bart Book. \"Simpsorama\" gives a conflicting alternate calculation of April 2."
+          ],
+          "sources": [
+            "https://simpsonswiki.com/wiki/Lisa"
+          ]
+        }
+      ],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Lisa /Simpson/",
+        "firstName": "Lisa",
+        "lastName": "Simpson",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relations": [
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Lisa_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "9 MAY",
+        "gedcomId": "@Lisa_Simpson@",
+        "events": [
+          {
+            "type": "BIRT",
+            "date": "9 MAY",
+            "notes": [
+              "May 9 is supported by the date shown on Lisa's calendar in \"Mr. Lisa's Opus\" and by the birthday calculation based on The Bart Book. \"Simpsorama\" gives a conflicting alternate calculation of April 2."
+            ],
+            "sources": [
+              "https://simpsonswiki.com/wiki/Lisa"
+            ]
+          }
+        ],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Lisa_Simpson@ INDI",
+          "1 NAME Lisa /Simpson/",
+          "2 GIVN Lisa",
+          "2 SURN Simpson",
+          "1 SEX F",
+          "1 FAMC @F0000@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 BIRT",
+          "2 DATE 9 MAY",
+          "2 NOTE May 9 is supported by the date shown on Lisa's calendar in \"Mr. Lisa's Opus\" and by the birthday calculation based on The Bart Book. \"Simpsorama\" gives a conflicting alternate calculation of April 2.",
+          "2 SOUR https://simpsonswiki.com/wiki/Lisa",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:04:14"
+        ]
+      }
+    },
+    {
+      "id": "Maggie_Simpson",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Maggie Simpson",
+          "type": "birth",
+          "original": "Maggie /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Maggie /Simpson/",
+        "firstName": "Maggie",
+        "lastName": "Simpson",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relations": [
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Maggie_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Maggie_Simpson@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Maggie_Simpson@ INDI",
+          "1 NAME Maggie /Simpson/",
+          "2 GIVN Maggie",
+          "2 SURN Simpson",
+          "1 SEX F",
+          "1 FAMC @F0000@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:04:14"
+        ]
+      }
+    },
+    {
+      "id": "Marge_Simpson",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Marge Simpson",
+          "type": "birth",
+          "original": "Marge /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [
+        {
+          "type": "BIRT",
+          "date": "19 MAR",
+          "notes": [
+            "Lisa's calendar in \"Mr. Lisa's Opus\" shows March 19; an earlier line in the series gives October 1, so birthday references conflict."
+          ],
+          "sources": [
+            "https://simpsonswiki.com/wiki/Marge"
+          ]
+        }
+      ],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Marge /Simpson/",
+        "firstName": "Marge",
+        "lastName": "Simpson",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Bart_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Maggie_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Homer_Simpson",
+              "Marge_Simpson",
+              "Lisa_Simpson"
+            ],
+            "familyId": "@F0000@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Marge_Simpson"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "19 MAR",
+        "gedcomId": "@Marge_Simpson@",
+        "events": [
+          {
+            "type": "BIRT",
+            "date": "19 MAR",
+            "notes": [
+              "Lisa's calendar in \"Mr. Lisa's Opus\" shows March 19; an earlier line in the series gives October 1, so birthday references conflict."
+            ],
+            "sources": [
+              "https://simpsonswiki.com/wiki/Marge"
+            ]
+          }
+        ],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Marge_Simpson@ INDI",
+          "1 NAME Marge /Simpson/",
+          "2 GIVN Marge",
+          "2 SURN Simpson",
+          "1 SEX F",
+          "1 FAMC @F0003@",
+          "1 FAMS @F0000@",
+          "1 BIRT",
+          "2 DATE 19 MAR",
+          "2 NOTE Lisa's calendar in \"Mr. Lisa's Opus\" shows March 19; an earlier line in the series gives October 1, so birthday references conflict.",
+          "2 SOUR https://simpsonswiki.com/wiki/Marge",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:13:45"
+        ]
+      }
+    },
+    {
+      "id": "Mona_Simpson",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Mona Simpson",
+          "type": "birth",
+          "original": "Mona /Simpson/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Mona /Simpson/",
+        "firstName": "Mona",
+        "lastName": "Simpson",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relationships": [],
+        "relations": [
+          {
+            "type": "partner",
+            "personIds": [
+              "Abraham_Simpson",
+              "Mona_Simpson"
+            ],
+            "familyId": "@F0002@",
+            "events": [],
+            "source": "gedcom"
+          },
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Abraham_Simpson",
+              "Mona_Simpson",
+              "Homer_Simpson"
+            ],
+            "familyId": "@F0002@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Mona_Simpson@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Mona_Simpson@ INDI",
+          "1 NAME Mona /Simpson/",
+          "2 GIVN Mona",
+          "2 SURN Simpson",
+          "1 SEX F",
+          "1 FAMS @F0002@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:05:36"
+        ]
+      }
+    },
+    {
+      "id": "Patty_Bouvier",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Patty Bouvier",
+          "type": "birth",
+          "original": "Patty /Bouvier/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Patty /Bouvier/",
+        "firstName": "Patty",
+        "lastName": "Bouvier",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relations": [
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Patty_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Patty_Bouvier@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Patty_Bouvier@ INDI",
+          "1 NAME Patty /Bouvier/",
+          "2 GIVN Patty",
+          "2 SURN Bouvier",
+          "1 SEX F",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 FAMC @F0003@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:13:45"
+        ]
+      }
+    },
+    {
+      "id": "Selma_Bouvier",
+      "gender": "F",
+      "names": [
+        {
+          "value": "Selma Bouvier",
+          "type": "birth",
+          "original": "Selma /Bouvier/"
+        }
+      ],
+      "notes": [],
+      "events": [],
+      "residences": [],
+      "media": [],
+      "rawData": {
+        "name": "Selma /Bouvier/",
+        "firstName": "Selma",
+        "lastName": "Bouvier",
+        "gender": "F",
+        "avatar": "/gf.png",
+        "relations": [
+          {
+            "type": "parent-child",
+            "personIds": [
+              "Clancy_Bouvier",
+              "Jacqueline_Bouvier",
+              "Selma_Bouvier"
+            ],
+            "familyId": "@F0003@",
+            "events": [],
+            "source": "gedcom",
+            "customData": {}
+          }
+        ],
+        "images": [
+          {
+            "src": "/gf.png",
+            "name": "Character portrait"
+          }
+        ],
+        "birthday": "",
+        "gedcomId": "@Selma_Bouvier@",
+        "events": [],
+        "notes": [],
+        "sources": [],
+        "media": [],
+        "customTags": {},
+        "rawGedcom": [
+          "0 @Selma_Bouvier@ INDI",
+          "1 NAME Selma /Bouvier/",
+          "2 GIVN Selma",
+          "2 SURN Bouvier",
+          "1 SEX F",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 FAMC @F0003@",
+          "1 OBJE",
+          "2 FORM URL",
+          "1 CHAN",
+          "2 DATE 11 FEB 2007",
+          "3 TIME 15:13:45"
+        ]
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "id": "@F0002@",
+      "type": "partner",
+      "personIds": [
+        "Abraham_Simpson",
+        "Mona_Simpson"
+      ],
+      "childIds": [],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0002@:1",
+      "type": "parent_child",
+      "personIds": [
+        "Abraham_Simpson",
+        "Mona_Simpson"
+      ],
+      "childIds": [
+        "Homer_Simpson"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0000@",
+      "type": "parent_child",
+      "personIds": [
+        "Homer_Simpson",
+        "Marge_Simpson"
+      ],
+      "childIds": [
+        "Bart_Simpson"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0003@",
+      "type": "partner",
+      "personIds": [
+        "Clancy_Bouvier",
+        "Jacqueline_Bouvier"
+      ],
+      "childIds": [],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0003@:1",
+      "type": "parent_child",
+      "personIds": [
+        "Clancy_Bouvier",
+        "Jacqueline_Bouvier"
+      ],
+      "childIds": [
+        "Patty_Bouvier"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0003@:2",
+      "type": "parent_child",
+      "personIds": [
+        "Clancy_Bouvier",
+        "Jacqueline_Bouvier"
+      ],
+      "childIds": [
+        "Selma_Bouvier"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0003@:3",
+      "type": "parent_child",
+      "personIds": [
+        "Clancy_Bouvier",
+        "Jacqueline_Bouvier"
+      ],
+      "childIds": [
+        "Marge_Simpson"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0000@:1",
+      "type": "partner",
+      "personIds": [
+        "Homer_Simpson",
+        "Marge_Simpson"
+      ],
+      "childIds": [],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0000@:2",
+      "type": "parent_child",
+      "personIds": [
+        "Homer_Simpson",
+        "Marge_Simpson"
+      ],
+      "childIds": [
+        "Maggie_Simpson"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    },
+    {
+      "id": "@F0000@:3",
+      "type": "parent_child",
+      "personIds": [
+        "Homer_Simpson",
+        "Marge_Simpson"
+      ],
+      "childIds": [
+        "Lisa_Simpson"
+      ],
+      "events": [],
+      "source": "gedcom",
+      "customData": {}
+    }
+  ],
+  "images": [
+    {
+      "id": "Abraham_Simpson:image:0",
+      "personId": "Abraham_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Bart_Simpson:image:0",
+      "personId": "Bart_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Clancy_Bouvier:image:0",
+      "personId": "Clancy_Bouvier",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Homer_Simpson:image:0",
+      "personId": "Homer_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Jacqueline_Bouvier:image:0",
+      "personId": "Jacqueline_Bouvier",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Lisa_Simpson:image:0",
+      "personId": "Lisa_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Maggie_Simpson:image:0",
+      "personId": "Maggie_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Marge_Simpson:image:0",
+      "personId": "Marge_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Mona_Simpson:image:0",
+      "personId": "Mona_Simpson",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Patty_Bouvier:image:0",
+      "personId": "Patty_Bouvier",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    },
+    {
+      "id": "Selma_Bouvier:image:0",
+      "personId": "Selma_Bouvier",
+      "src": "/gf.png",
+      "name": "Character portrait"
+    }
+  ]
+}

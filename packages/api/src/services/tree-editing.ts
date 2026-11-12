@@ -7,6 +7,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { canonicalDocument, validateDocumentReferences, type CanonicalDocument } from "./tree-document";
 import { syncNormalizedTree } from "./tree-storage";
+import { recordTreeHistory, type HistoryActor } from "./tree-history";
 export const editBase = {
     treeId: z.string().min(1).max(200),
     expectedRevision: z.number().int().nonnegative(),
@@ -73,7 +74,7 @@ function validateNewRelationship(document: CanonicalDocument, relation: Canonica
     for (const id of children.keys())
         visit(id);
 }
-async function editTree(userId: string, operation: string, input: z.infer<typeof createPersonInput> | z.infer<typeof updatePersonInput> | z.infer<typeof createRelationshipInput> | z.infer<typeof updateRelationshipInput>, edit: (document: CanonicalDocument) => Record<string, unknown>) {
+async function editTree<T extends Record<string, unknown>>(userId: string, operation: string, input: z.infer<typeof createPersonInput> | z.infer<typeof updatePersonInput> | z.infer<typeof createRelationshipInput> | z.infer<typeof updateRelationshipInput>, edit: (document: CanonicalDocument) => T, actor?: HistoryActor): Promise<T & { treeId: string; revision: number }> {
     const { expectedRevision, requestId, treeId, ...payload } = input;
     const requestHash = createHash("sha256").update(JSON.stringify({ operation, payload })).digest("hex");
     return db.transaction(async (tx) => {
@@ -84,13 +85,13 @@ async function editTree(userId: string, operation: string, input: z.infer<typeof
         if (receipt) {
             if (receipt.requestHash !== requestHash)
                 throw new TRPCError({ code: "CONFLICT", message: "This requestId was already used for a different operation" });
-            return receipt.result;
+            return receipt.result as T & { treeId: string; revision: number };
         }
         if (tree.revision !== expectedRevision)
             throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Reload it and retry with its current revision" });
         const previous = canonicalDocument.parse(tree.data);
         const document = structuredClone(previous);
-        let details: Record<string, unknown>;
+        let details: T;
         try {
             details = edit(document);
             validateDocumentReferences(document);
@@ -105,12 +106,13 @@ async function editTree(userId: string, operation: string, input: z.infer<typeof
         if (!changed.length)
             throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Reload it before editing" });
         await syncNormalizedTree(tx, treeId, document, previous);
+        await recordTreeHistory(tx, { treeId, revision, userId, operation, before: { title: tree.title, document: previous }, after: { title: tree.title, document }, actor });
         const result = { treeId, revision, ...details };
         await tx.insert(treeChange).values({ treeId, requestId, userId, requestHash, revision, operation, result });
         return result;
     });
 }
-export function createPerson(userId: string, raw: z.input<typeof createPersonInput>) {
+export function createPerson(userId: string, raw: z.input<typeof createPersonInput>, actor?: HistoryActor) {
     const input = createPersonInput.parse(raw);
     return editTree(userId, "create_person", input, document => {
         const person = { id: crypto.randomUUID(), gender: input.gender, isLiving: input.isLiving,
@@ -120,9 +122,9 @@ export function createPerson(userId: string, raw: z.input<typeof createPersonInp
         };
         document.people.push(person);
         return { person, layoutChanged: true };
-    });
+    }, actor);
 }
-export function updatePerson(userId: string, raw: z.input<typeof updatePersonInput>) {
+export function updatePerson(userId: string, raw: z.input<typeof updatePersonInput>, actor?: HistoryActor) {
     const input = updatePersonInput.parse(raw);
     return editTree(userId, "update_person", input, document => {
         const person = document.people.find(person => person.id === input.personId);
@@ -137,9 +139,9 @@ export function updatePerson(userId: string, raw: z.input<typeof updatePersonInp
         if (input.notes !== undefined)
             person.notes = input.notes;
         return { person, layoutChanged: input.gender !== undefined };
-    });
+    }, actor);
 }
-export function createRelationship(userId: string, raw: z.input<typeof createRelationshipInput>) {
+export function createRelationship(userId: string, raw: z.input<typeof createRelationshipInput>, actor?: HistoryActor) {
     const input = createRelationshipInput.parse(raw);
     return editTree(userId, "create_relationship", input, document => {
         const relation = { id: crypto.randomUUID(), type: input.type, personIds: input.personIds, childIds: input.childIds,
@@ -147,9 +149,9 @@ export function createRelationship(userId: string, raw: z.input<typeof createRel
         document.relationships.push(relation);
         validateNewRelationship(document, relation);
         return { relationship: relation, layoutChanged: true };
-    });
+    }, actor);
 }
-export function updateRelationship(userId: string, raw: z.input<typeof updateRelationshipInput>) {
+export function updateRelationship(userId: string, raw: z.input<typeof updateRelationshipInput>, actor?: HistoryActor) {
     const input = updateRelationshipInput.parse(raw);
     return editTree(userId, "update_relationship", input, document => {
         const relation = document.relationships.find(relation => relation.id === input.relationshipId);
@@ -159,5 +161,5 @@ export function updateRelationship(userId: string, raw: z.input<typeof updateRel
             subtype: input.subtype, startDate: input.startDate, endDate: input.endDate });
         validateNewRelationship(document, relation);
         return { relationship: relation, layoutChanged: true };
-    });
+    }, actor);
 }

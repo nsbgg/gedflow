@@ -57,5 +57,5 @@ export async function authenticateMcpToken(token: string, write = false) {
   if (!record.lastUsedAt || now.getTime() - record.lastUsedAt.getTime() > 60_000) {
     await db.update(mcpToken).set({ lastUsedAt: now }).where(eq(mcpToken.id, record.id));
   }
-  return { userId: record.userId, tokenId: record.id, canWrite: record.canWrite };
+  return { userId: record.userId, tokenId: record.id, tokenName: record.name, canWrite: record.canWrite };
 }

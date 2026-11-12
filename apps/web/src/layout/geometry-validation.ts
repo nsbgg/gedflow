@@ -36,6 +36,22 @@ function rectanglesOverlap(left: LayoutGeometryNode, right: LayoutGeometryNode) 
     Math.abs(left.y - right.y) < (left.height + right.height) / 2 - EPSILON
 }
 
+function segmentEntersNode(a: LayoutPoint, b: LayoutPoint, node: LayoutGeometryNode) {
+  const left = node.x - node.width / 2
+  const right = node.x + node.width / 2
+  const top = node.y - node.height / 2
+  const bottom = node.y + node.height / 2
+  if (Math.abs(a[0] - b[0]) <= EPSILON) {
+    return a[0] > left + EPSILON && a[0] < right - EPSILON &&
+      Math.min(a[1], b[1]) < bottom - EPSILON && Math.max(a[1], b[1]) > top + EPSILON
+  }
+  if (Math.abs(a[1] - b[1]) <= EPSILON) {
+    return a[1] > top + EPSILON && a[1] < bottom - EPSILON &&
+      Math.min(a[0], b[0]) < right - EPSILON && Math.max(a[0], b[0]) > left + EPSILON
+  }
+  return false
+}
+
 function properOrthogonalCrossing(a: LayoutPoint, b: LayoutPoint, c: LayoutPoint, d: LayoutPoint) {
   const aHorizontal = Math.abs(a[1] - b[1]) <= EPSILON
   const bHorizontal = Math.abs(c[1] - d[1]) <= EPSILON
@@ -94,6 +110,11 @@ export function validateLayoutGeometry(geometry: LayoutGeometry): string[] {
       const [x1, y1] = path.points[i - 1]
       const [x2, y2] = path.points[i]
       if (Math.abs(x1 - x2) > EPSILON && Math.abs(y1 - y2) > EPSILON) errors.push(`diagonal segment: ${path.id}`)
+      for (const node of geometry.nodes) {
+        if (segmentEntersNode(path.points[i - 1], path.points[i], node)) {
+          errors.push(`path through node: ${path.id}/${node.id}`)
+        }
+      }
     }
   }
 

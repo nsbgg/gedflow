@@ -1,5 +1,6 @@
 import type { Data } from "../types/data";
 import { createGedflowJson } from "../utils/gedflow-json";
+import { applyGuestHistory, exportGuestHistory, getGuestHistory, listGuestHistory, previewGuestHistory } from "../storage/guest-history";
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || "http://localhost:3000";
 type TrpcResponse<T> = {
     result?: {
@@ -18,8 +19,8 @@ type TrpcResponse<T> = {
         };
     };
 };
-async function callTreeApi<T>(procedure: "create" | "get" | "update" | "delete" | "list", input?: unknown): Promise<T> {
-    const isQuery = procedure === "list" || procedure === "get";
+async function callTreeApi<T>(procedure: "create" | "get" | "update" | "delete" | "list" | "history" | "historyDetail" | "historyExport" | "historyImport" | "historyPreview" | "historyApply", input?: unknown): Promise<T> {
+    const isQuery = ["list", "get", "history", "historyDetail", "historyExport", "historyPreview"].includes(procedure);
     const endpoint = isQuery && input !== undefined
         ? `${serverUrl}/trpc/tree.${procedure}?input=${encodeURIComponent(JSON.stringify(input))}`
         : `${serverUrl}/trpc/tree.${procedure}`;
@@ -82,14 +83,14 @@ export async function getAccountTree(id: string) {
         treeRevisions.set(tree.id, tree.revision);
     return tree;
 }
-export async function updateAccountTree(id: string, data: Data, title?: string) {
+export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" = "update_tree") {
     const expectedRevision = treeRevisions.get(id);
     if (expectedRevision === undefined)
         throw new Error("Reload this tree before saving changes");
     const result = await callTreeApi<{
         updated: boolean;
         revision: number;
-    }>("update", { id, expectedRevision, ...(title ? { title } : {}), data: createGedflowJson(data) });
+    }>("update", { id, expectedRevision, ...(title ? { title } : {}), operation, data: createGedflowJson(data) });
     treeRevisions.set(id, result.revision);
     return result;
 }
@@ -97,4 +98,26 @@ export function deleteAccountTree(id: string) {
     return callTreeApi<{
         deleted: boolean;
     }>("delete", { id });
+}
+
+export type HistoryDifference = { entity: string; id: string; label: string; field: string; before: unknown; after: unknown; relatedPeople?: string[] };
+export type TreeHistoryEntry = { revision: number; actorName: string; source: "web" | "mcp" | "baseline"; operation: string; targetRevision: number | null; createdAt: string | Date };
+export type TreeHistoryList = { currentRevision: number; entries: TreeHistoryEntry[]; nextCursor: number | null };
+export type TreeHistoryDetail = TreeHistoryEntry & { currentRevision: number; differences: HistoryDifference[]; canUndo: boolean };
+export type TreeHistoryPreview = { currentRevision: number; targetRevision: number; mode: "undo" | "restore"; differences: HistoryDifference[] };
+export type TreeHistoryArchive = { version: 1; entries: Array<TreeHistoryEntry & { before: unknown; after: unknown }> };
+export const listTreeHistory = (treeId: string, beforeRevision?: number) => treeId === "guest:current" ? listGuestHistory(beforeRevision) : callTreeApi<TreeHistoryList>("history", { treeId, beforeRevision });
+export const getTreeHistory = (treeId: string, revision: number) => treeId === "guest:current" ? getGuestHistory(revision) : callTreeApi<TreeHistoryDetail>("historyDetail", { treeId, revision });
+export const exportTreeHistoryArchive = (treeId: string) => treeId === "guest:current" ? exportGuestHistory() : callTreeApi<TreeHistoryArchive>("historyExport", { treeId });
+export async function importTreeHistoryArchive(treeId: string, archive: TreeHistoryArchive) {
+    const result = await callTreeApi<{ revision: number }>("historyImport", { treeId, archive });
+    treeRevisions.set(treeId, result.revision);
+    return result;
+}
+export const previewTreeHistory = (treeId: string, revision: number, mode: "undo" | "restore") => treeId === "guest:current" ? previewGuestHistory(revision, mode) : callTreeApi<TreeHistoryPreview>("historyPreview", { treeId, revision, mode });
+export async function applyTreeHistory(treeId: string, preview: TreeHistoryPreview, requestId: string) {
+    if (treeId === "guest:current") return applyGuestHistory(preview);
+    const result = await callTreeApi<{ treeId: string; revision: number }>("historyApply", { treeId, revision: preview.targetRevision, mode: preview.mode, expectedRevision: preview.currentRevision, requestId });
+    treeRevisions.set(treeId, result.revision);
+    return result;
 }

@@ -4,6 +4,34 @@ import { toObservableFamilyModel } from "../src/layout/observable-family"
 import { normalizeChartData, reconcileRemovedParentFamilyMetadata } from "../src/utils/chart-data"
 
 describe("Observable family conversion after relationship edits", () => {
+  for (const removedParent of ["a", "b"]) {
+    test(`merges the split family when parent ${removedParent} is added again`, () => {
+      const childRelation = { type: "parent-child", personIds: ["a", "b", "child", "sibling"], familyId: "F1", source: "gedcom" };
+      const partnerRelation = { type: "partner", personIds: ["a", "b"], familyId: "F1", source: "gedcom" };
+      const before: Data = [
+        ...["a", "b"].map(id => ({ id, data: { gender: "U" as const, relations: [partnerRelation, childRelation] }, rels: { parents: [], spouses: [id === "a" ? "b" : "a"], children: ["child", "sibling"] } })),
+        ...["child", "sibling"].map(id => ({ id, data: { gender: "U" as const, relations: [childRelation] }, rels: { parents: ["a", "b"], spouses: [], children: [] } })),
+      ];
+      let current = before;
+      for (let cycle = 0; cycle < 2; cycle++) {
+        const removed = normalizeChartData(current.map(person => person.id === "child"
+          ? { ...person, rels: { ...person.rels, parents: person.rels.parents.filter(id => id !== removedParent) } }
+          : person.id === removedParent ? { ...person, rels: { ...person.rels, children: person.rels.children.filter(id => id !== "child") } } : person));
+        const split = reconcileRemovedParentFamilyMetadata(current, removed, "child", removedParent);
+        expect(toObservableFamilyModel(split).families.find(f => f.children.includes("child"))?.spouses).toEqual([removedParent === "a" ? "b" : "a"]);
+        current = normalizeChartData(split.map(person => person.id === "child"
+          ? { ...person, rels: { ...person.rels, parents: [...person.rels.parents, removedParent] } }
+          : person.id === removedParent ? { ...person, rels: { ...person.rels, children: [...person.rels.children, "child"] } } : person));
+        const model = toObservableFamilyModel(current);
+        const childFamilies = model.families.filter(f => f.children.includes("child"));
+        expect(childFamilies).toHaveLength(1);
+        expect(childFamilies[0].id).toBe("F1");
+        expect([...childFamilies[0].spouses].sort()).toEqual(["a", "b"]);
+        expect(childFamilies[0].children).toContain("sibling");
+      }
+    });
+  }
+
   test("preserves imported family grouping and splits only the edited parent-child link", () => {
     const sharedParentChildRelation = {
       type: "parent-child",

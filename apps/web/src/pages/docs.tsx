@@ -1,0 +1,251 @@
+import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { SiteFooter, SiteHeader } from "../components/site-chrome";
+
+const pages = [
+  ["Overview", "/docs"],
+  ["File format", "/docs/format"],
+  ["Editor", "/docs/editor"],
+  ["History", "/docs/history"],
+  ["MCP integration", "/docs/mcp"],
+  ["Self-hosting", "/docs/self-hosting"],
+] as const;
+
+export function DocsLayout({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+  return (
+    <main className="gedflow-docs">
+      <SiteHeader />
+      <div className="docs-layout">
+        <aside className="docs-nav" aria-label="Documentation pages">
+          <span className="docs-kicker">Documentation</span>
+          {pages.map(([label, to]) => <Link key={to} to={to}>{label}</Link>)}
+        </aside>
+        <article className="docs-article">
+          <span className="docs-kicker">GedFlow · Guide</span>
+          <h1>{title}</h1>
+          <p className="docs-intro">{intro}</p>
+          {children}
+        </article>
+      </div>
+      <SiteFooter />
+    </main>
+  );
+}
+
+export function DocsHomePage() {
+  return <DocsLayout title="Build a family tree that stays yours." intro="Learn how GedFlow stores family records, how to work with the editor, and how revisions help you review changes.">
+    <div className="docs-card-grid">
+      <Link to="/docs/format"><span>01 / DATA</span><strong>GedFlow file format</strong><small>Version 3 · .gedflow.json</small></Link>
+      <Link to="/docs/editor"><span>02 / EDITING</span><strong>Working in the editor</strong><small>People, relationships, and imports</small></Link>
+      <Link to="/docs/history"><span>03 / HISTORY</span><strong>Revisions and restore</strong><small>Review a change and return to an earlier state</small></Link>
+      <Link to="/docs/mcp"><span>04 / INTEGRATIONS</span><strong>Connect an MCP client</strong><small>Private access to your saved family trees</small></Link>
+      <Link to="/docs/self-hosting"><span>05 / DEPLOYMENT</span><strong>Self-host GedFlow</strong><small>Run the web app and API on your infrastructure</small></Link>
+    </div>
+    <p>GedFlow is a visual family-tree editor. You can explore a graph, edit people and relationships, and save or export your family data.</p>
+    <Link className="docs-primary-link" to="/editor">Open the editor <span aria-hidden="true">↗</span></Link>
+  </DocsLayout>;
+}
+
+export function FormatDocsPage() {
+  return <DocsLayout title="The .gedflow.json format" intro="A portable, readable JSON format for GedFlow family trees. Current format version: 3.">
+    <h2>Document structure</h2>
+    <p>A file contains a format identifier, a version number, short product metadata, people, relationships, and image references. It may also include the saved graph layout and an archive of the tree’s revision history.</p>
+    <pre className="docs-code"><code>{`{
+  "format": "gedflow",
+  "version": 3,
+  "about": {
+    "application": "GedFlow",
+    "format": "GedFlow JSON",
+    "description": "An open JSON format for family trees, including people, relationships, and image references.",
+    "website": "https://example.com/gedflow/"
+  },
+  "tree": { "title": "My family tree" },
+  "people": [],
+  "relationships": [],
+  "images": [],
+  "layout": { "…": "saved positions and connection paths" },
+  "history": { "version": 1, "entries": [ "…" ] }
+}`}</code></pre>
+    <h2>Top-level fields</h2>
+    <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Field</th><th>Type / requirement</th><th>Description</th></tr></thead><tbody>
+      <tr><th scope="row"><code>format</code></th><td>Required · string</td><td>Identifies this document as a GedFlow file. Fixed value <code>gedflow</code>.</td></tr>
+      <tr><th scope="row"><code>version</code></th><td>Required · number</td><td>Format version. Current exports use <code>3</code>.</td></tr>
+      <tr><th scope="row"><code>about</code></th><td>Required · object</td><td>Metadata: <code>application</code> and <code>format</code> are fixed labels; <code>description</code> is non-empty text and <code>website</code> is a URL.</td></tr>
+      <tr><th scope="row"><code>tree</code></th><td>Object</td><td>Tree metadata. Documented field: <code>title</code>. Extra fields may not survive a round trip.</td></tr>
+      <tr><th scope="row"><code>people</code></th><td>Required · array</td><td>Person records. See the person field reference below.</td></tr>
+      <tr><th scope="row"><code>relationships</code></th><td>Required · array</td><td>Relationship records connecting people.</td></tr>
+      <tr><th scope="row"><code>images</code></th><td>Array · defaults to []</td><td>Image records, including embedded data URLs or external references.</td></tr>
+      <tr><th scope="row"><code>layout</code></th><td>Optional · object</td><td>Saved graph positions, visible people, layout direction, and connection paths. Restored on import when the layout matches the tree.</td></tr>
+      <tr><th scope="row"><code>history</code></th><td>Optional · object</td><td>Version 1 revision archive with revision metadata and before/after tree snapshots. Restored on import when included and valid.</td></tr>
+    </tbody></table></div>
+    <pre className="docs-code docs-schema"><code>{`{
+  "format": "gedflow",                    // required; fixed value
+  "version": 3,                            // required; current export version
+  "about": {                               // required metadata
+    "application": "GedFlow",             // fixed value
+    "format": "GedFlow JSON",             // fixed value
+    "description": "<non-empty string>",
+    "website": "<URL>"
+  },
+  "tree": {
+    "title": "<non-empty string>"         // documented tree field
+  },
+  "people": [ /* one or more person records; see below */ ],
+  "relationships": [ /* zero or more relationship records */ ],
+  "images": [ /* optional on input; defaults to [] */ ],
+  "layout": { /* optional saved positions and connection paths */ },
+  "history": { /* optional revision archive with before/after snapshots */ }
+}`}</code></pre>
+    <p>Extra fields on <code>tree</code> are not guaranteed to survive import and export.</p>
+
+    <h2>Person fields</h2>
+    <p>Each person requires the core fields shown here. IDs must be unique within the document.</p>
+    <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Field</th><th>Type / requirement</th><th>Description</th></tr></thead><tbody>
+      <tr><th scope="row"><code>id</code></th><td>Required · string</td><td>Unique person identifier used by relationships and image references.</td></tr>
+      <tr><th scope="row"><code>externalId</code></th><td>Optional · string</td><td>Identifier from another system.</td></tr>
+      <tr><th scope="row"><code>gender</code></th><td>Required · M | F | U</td><td>Gender value; <code>U</code> means unknown or unspecified.</td></tr>
+      <tr><th scope="row"><code>isLiving</code></th><td>Optional · boolean</td><td>Whether the person is living.</td></tr>
+      <tr><th scope="row"><code>names</code></th><td>Required · array</td><td>Name records: required string <code>value</code> and <code>type</code>; optional string <code>original</code>.</td></tr>
+      <tr><th scope="row"><code>notes</code></th><td>Required · string[]</td><td>Free-form notes.</td></tr>
+      <tr><th scope="row"><code>events</code></th><td>Required · array</td><td>Event objects require string <code>type</code>. Other fields are open-ended; common examples: <code>date</code>, <code>place</code>, <code>notes</code>, and <code>sources</code>.</td></tr>
+      <tr><th scope="row"><code>residences</code>, <code>media</code></th><td>Required · arrays</td><td>Open-ended records for residence and media details.</td></tr>
+      <tr><th scope="row"><code>rawData</code></th><td>Required · object</td><td>Imported or custom fields retained as source data.</td></tr>
+    </tbody></table></div>
+    <h3>Simpsons tree example: Bart Simpson</h3>
+    <p>This compact record shows how a person entry and a birth event fit together. Other event keys can hold dates, places, notes, and sources.</p>
+    <pre className="docs-code docs-schema"><code>{`{
+  "id": "Bart_Simpson",
+  "gender": "M",
+  "names": [{ "value": "Bart Simpson", "type": "birth" }],
+  "notes": [],
+  "events": [{ "type": "birth", "date": "1 APR" }],
+  "residences": [],
+  "media": [],
+  "rawData": {}
+}`}</code></pre>
+    <pre className="docs-code docs-schema"><code>{`{
+  "id": "<unique person ID>",
+  "externalId": "<string>",             // optional; another system's ID
+  "gender": "<M | F | U>",               // required; U means unknown/unspecified
+  "isLiving": true,                       // optional boolean
+  "names": [                              // required array
+    {
+      "value": "<display name>",         // string
+      "type": "birth",                   // string, for example birth
+      "original": "<source-form name>"    // optional string
+    }
+  ],
+  "notes": ["<string>"],                  // required array of strings
+  "events": [                             // required array
+    {
+      "type": "<string>",                // required; other keys are open-ended
+      "date": "<date>",
+      "place": "<place>",
+      "notes": ["<string>"],
+      "sources": ["<source>"]
+    }
+  ],
+  "residences": [{ "...": "<open-ended data>" }],
+  "media": [{ "...": "<open-ended data>" }],
+  "rawData": { "...": "<imported/custom fields>" }
+}`}</code></pre>
+    <p><code>events</code>, <code>residences</code>, <code>media</code>, and <code>rawData</code> retain source-specific details. Event examples above are common conventions; only <code>type</code> is required by the event shape.</p>
+
+    <h2>Relationship fields</h2>
+    <p>Each relationship requires the fields below. IDs in <code>personIds</code> and <code>childIds</code> must refer to people in the same document.</p>
+    <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Field</th><th>Type / requirement</th><th>Description</th></tr></thead><tbody>
+      <tr><th scope="row"><code>id</code></th><td>Required · string</td><td>Unique relationship identifier.</td></tr>
+      <tr><th scope="row"><code>type</code></th><td>Required · enum</td><td><code>partner</code>, <code>parent_child</code>, <code>guardian</code>, or <code>other</code>.</td></tr>
+      <tr><th scope="row"><code>personIds</code>, <code>childIds</code></th><td>Required · string[]</td><td>Participant/parent IDs and child IDs. Each ID must reference a person in this document.</td></tr>
+      <tr><th scope="row"><code>subtype</code>, <code>startDate</code>, <code>endDate</code></th><td>Optional · strings</td><td>Additional relationship detail and date bounds.</td></tr>
+      <tr><th scope="row"><code>events</code></th><td>Required · array</td><td>Open-ended relationship event data.</td></tr>
+      <tr><th scope="row"><code>source</code></th><td>Required · enum</td><td><code>gedcom</code>, <code>json</code>, <code>inferred</code>, or <code>user</code>.</td></tr>
+      <tr><th scope="row"><code>customData</code></th><td>Optional · object</td><td>Additional application-specific data.</td></tr>
+    </tbody></table></div>
+    <pre className="docs-code docs-schema"><code>{`{
+  "id": "<relationship ID>",
+  "type": "<partner | parent_child | guardian | other>",
+  "personIds": ["<person ID>"],          // participants or parents
+  "childIds": ["<person ID>"],            // children; empty when not applicable
+  "subtype": "<string>",                 // optional detail
+  "startDate": "<date>",                 // optional
+  "endDate": "<date>",                   // optional
+  "events": [ /* open-ended event data */ ],
+  "source": "<gedcom | json | inferred | user>",
+  "customData": { "...": "<additional data>" } // optional
+}`}</code></pre>
+
+    <h2>Image fields</h2>
+    <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Field</th><th>Type / requirement</th><th>Description</th></tr></thead><tbody>
+      <tr><th scope="row"><code>id</code></th><td>Required · string</td><td>Unique image identifier.</td></tr>
+      <tr><th scope="row"><code>personId</code></th><td>Optional · string</td><td>Person associated with this image.</td></tr>
+      <tr><th scope="row"><code>src</code></th><td>Required · string</td><td>Image URL, relative path, or data URL.</td></tr>
+      <tr><th scope="row"><code>name</code>, <code>mimeType</code></th><td>Optional · strings</td><td>Human-readable image name and media type, such as <code>image/jpeg</code>.</td></tr>
+    </tbody></table></div>
+    <pre className="docs-code docs-schema"><code>{`{
+  "id": "<non-empty image ID>",
+  "personId": "<person ID>",            // optional
+  "src": "<URL, relative path, or data URL>",
+  "name": "<human-readable name>",       // optional
+  "mimeType": "image/jpeg"               // optional
+}`}</code></pre>
+    <p>Uploaded images use data URLs and can be stored in the same file. External URLs and relative paths remain references; the referenced files must still be available.</p>
+    <h2>Import and export</h2>
+    <p>The editor can import GEDCOM and GedFlow JSON files, including older GedFlow versions 1 and 2. Exports use version 3. In the GedFlow export dialog, choose whether to include saved positioning (including connection paths), revision history, or both. Positioning is enabled by default for trees with 200 or more people; history is off by default. Importing a GedFlow file automatically restores any included, compatible positioning and valid revision history. GEDCOM files do not carry these GedFlow-specific extras.</p>
+  </DocsLayout>;
+}
+
+export function EditorDocsPage() {
+  return <DocsLayout title="Edit a tree in context." intro="The graph is the working surface: select a person to view details, then edit their information or relationships in the side panel.">
+    <h2>Start with a family file</h2><p>Open <Link to="/editor">the editor</Link> and import a GEDCOM or GedFlow file from the File tab. GedFlow files restore included positioning and revision history automatically. You can also explore the example tree.</p>
+    <h2>People and relationships</h2><p>Person details are saved as you edit. The Relations tab lets you add or remove parent, partner, and child links. The graph updates to reflect the changed family structure.</p>
+    <h2>Save a portable copy</h2><p>Use Export GedFlow to save a GedFlow document. Its options let you include saved positioning (with connection paths), revision history, or both. Positioning is enabled by default for trees with 200 or more people; history is off by default. Use Export GEDCOM when you need to exchange family data with genealogy software.</p>
+  </DocsLayout>;
+}
+
+export function HistoryDocsPage() {
+  return <DocsLayout title="Every important edit leaves a trail." intro="Tree history records person and relationship changes so you can review what changed and restore an earlier version.">
+    <h2>Review revisions</h2><p>Open the History tab in the left sidebar to inspect recent changes and their basic details. The full history view includes the available revision details.</p>
+    <h2>Restore an earlier version</h2><p>Choose a revision and review its changes before confirming a restore. Restoring creates a new state from that revision so the intervening edits remain represented in the history.</p>
+    <h2>Carry history between files</h2><p>When exporting a GedFlow file, turn on <strong>Save version history</strong> to include revisions and their before/after tree snapshots. This option is off by default. Importing a file with a valid history archive restores those revisions alongside the tree. GEDCOM does not support GedFlow revision history.</p>
+    <h2>Guest and account data</h2><p>Guest trees and their history are stored in the browser. Signed-in accounts can keep trees with the account.</p>
+  </DocsLayout>;
+}
+
+export function McpDocsPage() {
+  return <DocsLayout title="Connect GedFlow to an MCP client." intro="Use GedFlow tools from Executor MCP or another client that supports Streamable HTTP. Each connection gets its own private token.">
+    <h2>Create a connection token</h2>
+    <ol className="docs-steps">
+      <li>Sign in and open <strong>Account → MCP connections</strong>.</li>
+      <li>Name the connection and choose <strong>Read only</strong> or <strong>Read and edit</strong>.</li>
+      <li>Set an expiry date or choose <strong>No expiration date</strong>, then create the token.</li>
+      <li>Copy the token when it appears. It is shown only once.</li>
+    </ol>
+    <h2>Configure your MCP client</h2>
+    <p>Add a <strong>Streamable HTTP</strong> server using the endpoint shown in the MCP connections panel. Set this request header in the client:</p>
+    <pre className="docs-code"><code>{`Authorization: Bearer <your-token>`}</code></pre>
+    <p>The endpoint is based on the GedFlow API server, so copy the full URL from your account rather than guessing its host. Use HTTPS for remote connections.</p>
+    <h2>What the connection can do</h2>
+    <p>Tokens can list and inspect your saved trees, search and read people, and create or update people and relationships. Editing tools require a token with <strong>Read and edit</strong> access. Guest trees must first be saved to your account.</p>
+    <h2>Manage access safely</h2>
+    <p>Create a separate token for each client. You can review expiry and last-use details or revoke a token at any time from <strong>Account → MCP connections</strong>. Revocation takes effect immediately. Keep tokens in the MCP client’s secret storage; do not put them in URLs or source files.</p>
+    <p>For self-hosted instances, the MCP endpoint is <code>/mcp</code> on the configured API server. The public repository includes the server and deployment configuration.</p>
+    <p><a href="https://github.com/nsbgg/gedflow" target="_blank" rel="noreferrer">View the source repository</a></p>
+  </DocsLayout>;
+}
+
+export function SelfHostingDocsPage() {
+  return <DocsLayout title="Host GedFlow on your infrastructure." intro="The public source repository contains the web app, API server, and database packages. You can run your own instance and manage its hosting and data store.">
+    <h2>Get the source</h2>
+    <p>Clone the <a href="https://github.com/nsbgg/gedflow" target="_blank" rel="noreferrer">GedFlow repository</a> and follow its README for the supported Bun setup and database commands.</p>
+    <pre className="docs-code"><code>{`git clone https://github.com/nsbgg/gedflow.git
+cd gedflow
+bun install`}</code></pre>
+    <h2>Configure your deployment</h2>
+    <p>Deploy the web app and API server, configure the API database and authentication URL, then set the web app’s <code>VITE_SERVER_URL</code> to the public API origin. Use HTTPS for public deployments and keep database and authentication secrets on the server.</p>
+    <p>Apply the database schema or migrations before opening the instance to users. The repository README documents local development setup; deployment providers may require their own build and process configuration.</p>
+    <h2>Use MCP on your instance</h2>
+    <p>Each instance exposes MCP at <code>/mcp</code> on its API server. Create account-scoped tokens in <strong>Account → MCP connections</strong>. See the <Link to="/docs/mcp">MCP connection guide</Link> for client setup and token permissions.</p>
+    <p>GedFlow is open source and self-hostable. Review the repository’s license and notices when deploying or modifying the software.</p>
+  </DocsLayout>;
+}

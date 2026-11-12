@@ -15,6 +15,8 @@
 2 SURN Simpson
 1 SEX M
 1 FAMS @F0002@
+1 OBJE
+2 FORM URL
 1 CHAN
 2 DATE 11 FEB 2007
 3 TIME 15:05:36
@@ -24,6 +26,12 @@
 2 SURN Simpson
 1 SEX M
 1 FAMC @F0000@
+1 BIRT
+2 DATE 1 APR
+2 NOTE The Bart Book lists April 1. The episode "Simpsorama" gives February 23, so the series has conflicting birthday references. No stable birth year is established because the series uses a floating timeline.
+2 SOUR https://simpsonswiki.com/wiki/Bart_Simpson
+1 OBJE
+2 FORM URL
 1 OBJE
 2 FORM URL
 1 CHAN
@@ -35,6 +43,8 @@
 2 SURN Bouvier
 1 SEX M
 1 FAMS @F0003@
+1 OBJE
+2 FORM URL
 1 CHAN
 2 DATE 11 FEB 2007
 3 TIME 15:13:45
@@ -45,6 +55,12 @@
 1 SEX M
 1 FAMC @F0002@
 1 FAMS @F0000@
+1 BIRT
+2 DATE 12 MAY 1956
+2 NOTE Shown on Homer's driver's license in "Duffless" (S04E16); the series later uses a floating timeline, so the year is episode-specific.
+2 SOUR https://www.simpsonsarchive.com/episodes/9F14.html
+1 OBJE
+2 FORM URL
 1 OBJE
 2 FORM URL
 1 OBJE
@@ -58,6 +74,8 @@
 2 SURN Bouvier
 1 SEX F
 1 FAMS @F0003@
+1 OBJE
+2 FORM URL
 1 CHAN
 2 DATE 11 FEB 2007
 3 TIME 15:13:45
@@ -67,6 +85,12 @@
 2 SURN Simpson
 1 SEX F
 1 FAMC @F0000@
+1 OBJE
+2 FORM URL
+1 BIRT
+2 DATE 9 MAY
+2 NOTE May 9 is supported by the date shown on Lisa's calendar in "Mr. Lisa's Opus" and by the birthday calculation based on The Bart Book. "Simpsorama" gives a conflicting alternate calculation of April 2.
+2 SOUR https://simpsonswiki.com/wiki/Lisa
 1 OBJE
 2 FORM URL
 1 CHAN
@@ -80,6 +104,8 @@
 1 FAMC @F0000@
 1 OBJE
 2 FORM URL
+1 OBJE
+2 FORM URL
 1 CHAN
 2 DATE 11 FEB 2007
 3 TIME 15:04:14
@@ -90,6 +116,12 @@
 1 SEX F
 1 FAMC @F0003@
 1 FAMS @F0000@
+1 BIRT
+2 DATE 19 MAR
+2 NOTE Lisa's calendar in "Mr. Lisa's Opus" shows March 19; an earlier line in the series gives October 1, so birthday references conflict.
+2 SOUR https://simpsonswiki.com/wiki/Marge
+1 OBJE
+2 FORM URL
 1 OBJE
 2 FORM URL
 1 CHAN
@@ -101,6 +133,8 @@
 2 SURN Simpson
 1 SEX F
 1 FAMS @F0002@
+1 OBJE
+2 FORM URL
 1 CHAN
 2 DATE 11 FEB 2007
 3 TIME 15:05:36
@@ -109,6 +143,8 @@
 2 GIVN Patty
 2 SURN Bouvier
 1 SEX F
+1 OBJE
+2 FORM URL
 1 FAMC @F0003@
 1 OBJE
 2 FORM URL
@@ -120,6 +156,8 @@
 2 GIVN Selma
 2 SURN Bouvier
 1 SEX F
+1 OBJE
+2 FORM URL
 1 FAMC @F0003@
 1 OBJE
 2 FORM URL

@@ -32,6 +32,8 @@ export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProp
   const link_exit = link.exit();
   const link_enter = link.enter().append("path").attr("class", "link");
   const link_update = link_enter.merge(link);
+  // A relation may reappear while its previous exit animation is still fading.
+  link_update.interrupt("op").classed("link-exiting", false);
 
   if (props.transition_time === 0) {
     link.interrupt("path").interrupt("op");
@@ -51,7 +53,7 @@ export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProp
   }
 
   function linkUpdate(this: SVGPathElement, d: Link) {
-    const path = d3.select(this);
+    const path = d3.select(this).interrupt("path");
     const delay = props.initial ? calculateDelay(tree, d, props.transition_time!) : 0
     const nextPath = createPath(d, false, Boolean(tree.show_all_people))
     const nextDash = d.spouse ? (d.status === 'divorced' ? "7 5" : d.status === 'partnership' ? "2 4" : null) : null
@@ -61,7 +63,7 @@ export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProp
   }
 
   function linkExit(this: SVGPathElement, d: unknown | Link) {
-    const path = d3.select(this);
+    const path = d3.select(this).classed("link-exiting", true);
     if (props.transition_time === 0) { path.remove(); return }
     path.transition('op').duration(800).style("opacity", 0)
     path.transition('path').duration(props.transition_time!).attr("d", createPath(d as Link, true, Boolean(tree.show_all_people)))
@@ -153,7 +155,9 @@ function updateDebugCrossings(svg: SVGElement, tree: Tree) {
 /** Highlight relationship paths and animate a light from the selected person. */
 export function updateRelationshipHighlights(svg: SVGElement, tree: Tree, selectedPersonId: string | null) {
   const linksView = d3.select(svg).select<SVGGElement>(".links_view")
+  const currentLinkIds = tree.graph_links ? new Set(tree.graph_links.map(link => link.id)) : null
   const baseLinks = linksView.selectAll<SVGPathElement, Link>("path.link")
+    .filter(function(d) { return currentLinkIds ? currentLinkIds.has(d.id) : !this.classList.contains("link-exiting") })
   const secondaryPersonIds = selectedPersonId
     ? getSecondaryRelatedPersonIds(tree, selectedPersonId)
     : new Set<string>()

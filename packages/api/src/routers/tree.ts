@@ -6,6 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../index";
 import { canonicalDocument, validateDocumentReferences } from "../services/tree-document";
 import { syncNormalizedTree } from "../services/tree-storage";
+import { recordTreeHistory, listTreeHistory, getTreeHistory, exportTreeHistory, importTreeHistory, previewTreeHistory, applyTreeHistory, historyListInput, historyDetailInput, historyPreviewInput, historyApplyInput } from "../services/tree-history";
 import { createPerson, createPersonInput, updatePerson, updatePersonInput, createRelationship, createRelationshipInput, updateRelationship, updateRelationshipInput } from "../services/tree-editing";
 export const treeRouter = router({
     list: protectedProcedure.query(async ({ ctx }) => {
@@ -58,6 +59,7 @@ export const treeRouter = router({
                 role: "owner",
             });
             await syncNormalizedTree(transaction, id, input.data);
+            await recordTreeHistory(transaction, { treeId: id, revision: 0, userId: ctx.session.user.id, operation: "create_tree", before: null, after: { title: input.title, document: input.data } });
         });
         return { id, revision: 0 };
     }),
@@ -66,6 +68,7 @@ export const treeRouter = router({
         id: z.string().min(1),
         expectedRevision: z.number().int().nonnegative(),
         title: z.string().trim().min(1).max(160).optional(),
+        operation: z.enum(["update_tree", "update_person"]).optional(),
         data: canonicalDocument,
     }))
         .mutation(async ({ ctx, input }) => {
@@ -87,9 +90,17 @@ export const treeRouter = router({
             if (!updated.length)
                 throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Reload it before saving." });
             await syncNormalizedTree(tx, input.id, input.data, canonicalDocument.parse(current.data));
+            await recordTreeHistory(tx, { treeId: input.id, revision, userId: ctx.session.user.id, operation: input.operation || "update_tree",
+                before: { title: current.title, document: canonicalDocument.parse(current.data) }, after: { title: input.title ?? current.title, document: input.data } });
             return { updated: true, revision };
         });
     }),
+    history: protectedProcedure.input(historyListInput).query(({ ctx, input }) => listTreeHistory(ctx.session.user.id, input)),
+    historyDetail: protectedProcedure.input(historyDetailInput).query(({ ctx, input }) => getTreeHistory(ctx.session.user.id, input)),
+    historyExport: protectedProcedure.input(historyDetailInput.pick({ treeId: true })).query(({ ctx, input }) => exportTreeHistory(ctx.session.user.id, input)),
+    historyImport: protectedProcedure.input(z.object({ treeId: z.string().min(1), archive: z.any() })).mutation(({ ctx, input }) => importTreeHistory(ctx.session.user.id, input)),
+    historyPreview: protectedProcedure.input(historyPreviewInput).query(({ ctx, input }) => previewTreeHistory(ctx.session.user.id, input)),
+    historyApply: protectedProcedure.input(historyApplyInput).mutation(({ ctx, input }) => applyTreeHistory(ctx.session.user.id, input)),
     createPerson: protectedProcedure.input(createPersonInput).mutation(({ ctx, input }) => createPerson(ctx.session.user.id, input)),
     updatePerson: protectedProcedure.input(updatePersonInput).mutation(({ ctx, input }) => updatePerson(ctx.session.user.id, input)),
     createRelationship: protectedProcedure.input(createRelationshipInput).mutation(({ ctx, input }) => createRelationship(ctx.session.user.id, input)),

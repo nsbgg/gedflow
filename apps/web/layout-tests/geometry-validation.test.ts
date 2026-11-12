@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { validateLayoutGeometry } from "../src/layout/geometry-validation"
+// @ts-ignore - the production router is vendored plain ESM JavaScript.
+import { avoidCardsOnPaths, countPathCrossings, findCardPathCollisions, optimizePartnerPaths } from "../src/layout/family-graph-engine/route-optimization.mjs"
 // @ts-ignore - the production solver is vendored plain ESM JavaScript.
 import { planarFamily } from "../src/layout/family-graph-engine/planar.mjs"
 import { toObservableFamilyModel } from "../src/layout/observable-family"
@@ -10,7 +12,7 @@ type SolverLayout = {
   crossings: number
   boxW: number
   boxH: number
-  nodes: Array<{ id: string; x: number; y: number }>
+  nodes: Array<{ id: string; x: number; y: number; rank: number }>
   paths: Array<{ family: string; kind: string; child?: string; d: string }>
 }
 
@@ -21,7 +23,7 @@ describe("all-people layout geometry", () => {
       paths: [
         { id: "partner", familyId: "family", points: [[150, 0], [150, 75]], sourceId: "parent-a", targetId: "parent-b" },
         { id: "shared-sibling-channel", familyId: "family", points: [[150, 75], [150, 150]], sourceId: "parent-a", targetId: "child-a" },
-        { id: "child-b-branch", familyId: "family", points: [[150, 75], [200, 75], [200, 150]], sourceId: "parent-b", targetId: "child-b" },
+        { id: "child-b-branch", familyId: "family", points: [[150, 75], [200, 75], [200, 125]], sourceId: "parent-b", targetId: "child-b" },
       ],
     })).toEqual([])
   })
@@ -54,6 +56,127 @@ describe("all-people layout geometry", () => {
       ],
     })
     expect(errors).toContain("crossing paths: horizontal/vertical")
+  })
+
+  test("routes an updated relationship around a third person's card", () => {
+    const nodes = [
+      { id: "parent-a", x: 100, y: 100 },
+      { id: "unrelated", x: 328, y: 100 },
+      { id: "parent-b", x: 556, y: 100 },
+    ]
+    const paths = [
+      { family: "updated", kind: "partner", points: [[182, 100], [474, 100]] },
+    ]
+    const beforeCrossings = countPathCrossings(paths)
+    expect(findCardPathCollisions(paths, nodes, 164, 54)).toHaveLength(1)
+    expect(avoidCardsOnPaths(paths, nodes, 164, 54).remaining).toBe(0)
+    expect(findCardPathCollisions(paths, nodes, 164, 54)).toEqual([])
+    expect(paths[0].points[0]).toEqual([182, 100])
+    expect(paths[0].points.at(-1)).toEqual([474, 100])
+    expect(countPathCrossings(paths)).toBeLessThanOrEqual(beforeCrossings)
+    expect(validateLayoutGeometry({
+      nodes: nodes.map(person => ({ ...person, width: 164, height: 54 })),
+      paths: paths.map((path, index) => ({ id: String(index), familyId: path.family,
+        points: path.points as [number, number][] })),
+    })).toEqual([])
+  })
+
+  test("moves a partner's middle channel to avoid a crossing without moving its side anchors", () => {
+    const nodes = [{ id: "a", x: 0, y: 100 }, { id: "b", x: 300, y: 100 }]
+    const paths = [
+      { family: "partners", kind: "partner", points: [[82, 86.5], [94, 86.5], [94, 20], [206, 20], [206, 86.5], [218, 86.5]] },
+      { family: "other", kind: "child", points: [[150, 0], [150, 50]] },
+    ]
+    const before = countPathCrossings(paths)
+    expect(before).toBeGreaterThan(0)
+    expect(optimizePartnerPaths(paths, nodes, 164, 54).improved).toBe(1)
+    expect(countPathCrossings(paths)).toBeLessThan(before)
+    expect(paths[0].points[0]).toEqual([82, 86.5])
+    expect(paths[0].points.at(-1)).toEqual([218, 86.5])
+    expect(findCardPathCollisions(paths, nodes, 164, 54)).toEqual([])
+  })
+
+  test("routes an ancestor-descendant partnership outside the family without crossings", () => {
+    const nodes = [
+      { id: "bart", x: 652, y: 472 }, { id: "clancy", x: 710, y: 90 },
+      { id: "homer", x: 758, y: 290 }, { id: "abraham", x: 1134, y: 90 },
+    ]
+    const paths = [
+      { family: "homer-marge", kind: "partner", points: [[628, 290], [676, 290]] },
+      { family: "homer-parents", kind: "child", points: [[758, 190], [758, 263]] },
+      { family: "bart-clancy", kind: "partner", points: [[734, 458.5], [746, 458.5],
+        [746, 325], [668, 325], [668, 255], [746, 255], [746, 125],
+        [800, 125], [800, 55], [746, 55], [746, 39],
+        [616, 39], [616, 76.5], [628, 76.5]] },
+    ]
+    expect(countPathCrossings(paths)).toBeGreaterThan(0)
+    expect(optimizePartnerPaths(paths, nodes, 164, 54).improved).toBe(1)
+    expect(countPathCrossings(paths)).toBe(0)
+    expect(findCardPathCollisions(paths, nodes, 164, 54)).toEqual([])
+    expect(paths[2].points[0]).toEqual([734, 458.5])
+    expect(paths[2].points.at(-1)).toEqual([628, 76.5])
+  })
+
+  test("keeps a child-bearing couple together when a third partner shares the row", () => {
+    const layout = planarFamily({
+      individuals: ["shared-parent", "child-parent", "other-partner", "child"]
+        .map(id => ({ id, name: id, rank: null })),
+      families: [
+        { id: "parents", spouses: ["shared-parent", "child-parent"], children: ["child"], status: "married" },
+        { id: "second-partnership", spouses: ["shared-parent", "other-partner"], children: [], status: "partnership" },
+      ],
+    }, 48, "relaxed") as SolverLayout | null
+    if (!layout) throw new Error("solver did not produce a layout")
+    const people = new Map(layout.nodes.map(person => [person.id, person]))
+    const first = people.get("shared-parent")!
+    const second = people.get("child-parent")!
+    const third = people.get("other-partner")!
+    const child = people.get("child")!
+    expect(Math.abs(first.x - second.x)).toBe(228)
+    expect(third.x < Math.min(first.x, second.x) || third.x > Math.max(first.x, second.x)).toBe(true)
+    expect(first.rank).toBe(second.rank)
+    expect(first.rank).toBe(third.rank)
+    expect(first.y).toBe(second.y)
+    expect(first.y).toBe(third.y)
+    expect(child.rank).toBe(first.rank + 1)
+    expect(child.y).toBeGreaterThan(first.y)
+    expect(findCardPathCollisions(layout.paths.map(path => ({ ...path,
+      points: [...path.d.matchAll(/[ML](-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)]
+        .map(match => [Number(match[1]), Number(match[2])]) })), layout.nodes, layout.boxW, layout.boxH)).toEqual([])
+  })
+
+  test("keeps an ancestor in the older generation when a descendant becomes their partner", () => {
+    const model = {
+      individuals: ["clancy", "jacqueline", "marge", "homer", "bart"]
+        .map(id => ({ id, name: id, rank: null })),
+      families: [
+        { id: "bouvier-parents", spouses: ["clancy", "jacqueline"], children: ["marge"], status: "married" },
+        { id: "simpson-parents", spouses: ["homer", "marge"], children: ["bart"], status: "married" },
+        { id: "new-partnership", spouses: ["bart", "clancy"], children: [], status: "partnership" },
+      ],
+    }
+    for (const mode of ["fast", "relaxed"] as const) {
+      const layout = planarFamily(model, 48, mode) as SolverLayout | null
+      if (!layout) throw new Error(`${mode} solver did not produce a layout`)
+      const people = new Map(layout.nodes.map(person => [person.id, person]))
+      const clancy = people.get("clancy")!
+      const bart = people.get("bart")!
+      const marge = people.get("marge")!
+      expect(clancy.rank + 1).toBe(marge.rank)
+      expect(marge.rank + 1).toBe(bart.rank)
+      expect(clancy.y).toBeLessThan(marge.y)
+      expect(marge.y).toBeLessThan(bart.y)
+      const partnerPath = layout.paths.find(path => path.family === "new-partnership" && path.kind === "partner")
+      expect(partnerPath).toBeDefined()
+      const endpoints = [...partnerPath!.d.matchAll(/[ML](-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)]
+        .map(match => [Number(match[1]), Number(match[2])])
+      const left = clancy.x < bart.x ? clancy : bart
+      const right = clancy.x < bart.x ? bart : clancy
+      expect(endpoints[0][0]).toBe(left.x + layout.boxW / 2)
+      expect(endpoints.at(-1)![0]).toBe(right.x - layout.boxW / 2)
+      expect(Math.abs(endpoints[0][1] - left.y)).toBeLessThan(layout.boxH / 2)
+      expect(Math.abs(endpoints.at(-1)![1] - right.y)).toBeLessThan(layout.boxH / 2)
+    }
   })
 
   test("keeps the solver output collision-free for a partner family", () => {

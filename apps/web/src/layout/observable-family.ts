@@ -75,6 +75,29 @@ export function toObservableFamilyModel(data: Data): ObservableFamilyModel {
   for (const child of data) {
     const parents = child.rels.parents.filter(id => byId.has(id));
     if (!parents.length) continue;
+    // Removing an imported parent creates a temporary single-parent family.
+    // When both parents return, attach the child to their shared family again
+    // instead of keeping that temporary route alongside an inferred one.
+    if (parents.length === 2) {
+      const splitFamilies = [...familyMap.values()].filter(family =>
+        family.id.includes(":edited-parents:") && family.children.includes(child.id)
+        && family.spouses.length < parents.length && family.spouses.every(id => parents.includes(id))
+      );
+      if (splitFamilies.length) {
+        const matchesParents = (family: ObservableFamily) => family.spouses.length === parents.length
+          && parents.every(id => family.spouses.includes(id));
+        const originalFamily = splitFamilies.map(family => familyMap.get(family.id.split(":edited-parents:")[0]))
+          .find((family): family is ObservableFamily => Boolean(family && matchesParents(family)));
+        const sharedFamily = originalFamily || [...familyMap.values()].find(matchesParents)
+          || ensure(`inferred:${[...parents].sort().join(",")}`);
+        for (const parentId of parents) addUnique(sharedFamily.spouses, parentId);
+        addUnique(sharedFamily.children, child.id);
+        for (const family of splitFamilies) {
+          family.children = family.children.filter(id => id !== child.id);
+          if (!family.children.length) familyMap.delete(family.id);
+        }
+      }
+    }
     const alreadyExplicit = [...familyMap.values()].some(family =>
       family.children.includes(child.id) && parents.every(parentId => family.spouses.includes(parentId))
     );

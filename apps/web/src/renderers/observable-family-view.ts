@@ -1,6 +1,7 @@
 import * as d3 from "d3"
 import type { Tree } from "../layout/calculate-tree"
 import type { TreeDatum } from "../types/treeData"
+import { formatGenealogyDate } from "../utils/date-format"
 
 type RendererProps = { transition_time?: number }
 
@@ -85,7 +86,7 @@ export default function updateObservableFamilyView(svg: SVGElement, tree: Tree, 
       const datum = entry.datum as TreeDatum
       const name = displayName(datum)
       const person = (datum.data as any).data || datum.data as any
-      const birth = person.birth || person.birthday || person["birth date"] || ""
+      const birth = formatGenealogyDate(String(person.birth || person.birthday || person["birth date"] || ""))
       const shortName = name.length > 24 ? `${name.slice(0, 23)}…` : name
       group.append("rect").attr("width", 164).attr("height", 54).attr("rx", 8)
         .attr("fill", palette[(entry.node.rank || 0) % palette.length])

@@ -1,5 +1,6 @@
 import { EditDatumFormCreator, NewRelFormCreator } from '../types/form'
 import { getHtmlEdit, getHtmlNew } from './create-form-html'
+import { enhanceSearchableSelects } from '../components/searchable-select-dom'
 
 
 export function createFormNew(form_creator: NewRelFormCreator, closeCallback: () => void) {
@@ -13,12 +14,15 @@ export function createFormEdit(form_creator: EditDatumFormCreator, closeCallback
 function createForm(form_creator: EditDatumFormCreator | NewRelFormCreator, closeCallback: () => void) {
   const is_new = isNewRelFormCreator(form_creator)
   const formContainer = document.createElement('div')
+  let disposeSelects = () => {}
   reload()
   return formContainer
 
   function reload() {
+    disposeSelects()
     const formHtml = is_new ? getHtmlNew(form_creator) : getHtmlEdit(form_creator)
     formContainer.innerHTML = formHtml;
+    disposeSelects = enhanceSearchableSelects(formContainer)
     setupEventListenersBase(formContainer, form_creator, closeCallback, reload)
     if (is_new) setupEventListenersNew(formContainer, form_creator)
     else setupEventListenersEdit(formContainer, form_creator, reload)

@@ -38,6 +38,29 @@ export type LayoutTreeDto = {
   debug_family_junctions?: Array<[number, number]>;
 };
 
+export function isCompatibleLayoutTree(value: unknown, sourceData: Data): value is LayoutTreeDto {
+  if (!value || typeof value !== "object") return false;
+  const layout = value as Partial<LayoutTreeDto>;
+  if (!Array.isArray(layout.nodes) || !Array.isArray(layout.links) || !layout.dim || !layout.main_id) return false;
+  if (![layout.dim.width, layout.dim.height, layout.dim.x_off, layout.dim.y_off].every(Number.isFinite)) return false;
+  const sourceIds = new Set(sourceData.map(person => person.id));
+  const nodeIds = new Set<string>();
+  for (const node of layout.nodes) {
+    if (!node || typeof node.personId !== "string" || nodeIds.has(node.personId)
+      || ![node.x, node.y, node.depth].every(Number.isFinite)
+      || (!sourceIds.has(node.personId) && node.transientPerson?.id !== node.personId)) return false;
+    nodeIds.add(node.personId);
+  }
+  if (!nodeIds.has(layout.main_id)) return false;
+  const validRef = (ref: Ref) => ref === undefined || (typeof ref === "string" ? nodeIds.has(ref) : Array.isArray(ref) && ref.every(id => nodeIds.has(id)));
+  for (const node of layout.nodes) if (![node.parent, node.children, node.parents, node.spouses, node.spouse, node.coparent].every(validRef)) return false;
+  for (const link of layout.links) {
+    if (!link || link.source === undefined || link.target === undefined || !validRef(link.source) || !validRef(link.target) || !Array.isArray(link.emptyPath)
+      || !link.emptyPath.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))) return false;
+  }
+  return true;
+}
+
 const ids = (value: TreeDatum | TreeDatum[] | undefined): Ref =>
   Array.isArray(value) ? value.map(item => item.data.id) : value?.data.id;
 
@@ -104,6 +127,15 @@ export function hydrateLayoutTree(dto: LayoutTreeDto, sourceData?: Data): Tree {
 
 export type LayoutRequest = { data?: Data; gedcom?: string; options: LayoutOptions; requestId: string };
 export type LayoutResponse = { data: Data; tree: LayoutTreeDto; requestId: string };
+export type ImportChoiceResponse = {
+  choiceRequired: true;
+  reason: "threshold" | "detailed-failed";
+  data: Data;
+  mainId: string;
+  people: number;
+  maxPartners: number;
+  maxConnections: number;
+};
 
 export function isDatumArray(value: unknown): value is Data {
   return Array.isArray(value) && value.every((person): person is Datum =>

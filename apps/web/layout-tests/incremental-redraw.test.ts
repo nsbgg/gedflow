@@ -7,6 +7,22 @@ const person = (id: string, parents: string[] = [], spouses: string[] = [], chil
 })
 
 describe("incremental redraw scope", () => {
+  test("includes distant moved nodes and rerouted paths from hydrated backend trees", () => {
+    const before: Data = [person("a", [], [], ["b"]), person("b", ["a"]), person("c"), person("d")];
+    const after: Data = [person("a"), person("b"), person("c"), person("d")];
+    const previous = {
+      data: before.map(data => ({ data, x: 0, y: 0 })),
+      graph_links: [{ id: "distant", person_ids: ["c", "d"], d: [[0, 0], [10, 10]] }],
+    };
+    const next = {
+      data: after.map(data => ({ data, x: data.id === "c" ? 200 : 0, y: 0 })),
+      graph_links: [{ id: "distant", person_ids: ["c", "d"], d: [[200, 0], [10, 10]] }],
+    };
+    const scope = determineRedrawScope(before, after, previous, next);
+    expect(scope.personIds).toContain("c");
+    expect(scope.personIds).toContain("d");
+  });
+
   test("keeps a relation edit within its family when that covers every changed node and path", () => {
     const before: Data = [
       person("a", [], ["b"], ["c"]), person("b", [], ["a"], ["c"]), person("c", ["a", "b"]),

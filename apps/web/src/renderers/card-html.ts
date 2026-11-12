@@ -5,6 +5,7 @@ import {handleCardDuplicateToggle} from "../features/duplicates-toggle/duplicate
 import { Store } from "../types/store";
 import { TreeDatum } from "../types/treeData";
 import { CardDim } from "../types/card";
+import { formatGenealogyDate } from "../utils/date-format";
 
 export default function CardHtml(props: {
   style: 'default' | 'imageCircleRect' | 'imageCircle' | 'imageRect' | 'rect';
@@ -68,7 +69,7 @@ export default function CardHtml(props: {
     return (`
     <div class="card-inner card-image-rect" ${getCardStyle()}>
       ${d.data.data[props.cardImageField] ? `<img src="${escapeMarkup(safeImageUrl(d.data.data[props.cardImageField]))}" ${getCardImageStyle()}>` : noImageIcon(d)}
-      <div class="card-label">${textDisplay(d)}</div>
+      <div class="card-label">${textDisplay(d)}${personEventDetails(d)}</div>
       ${d.duplicate ? getCardDuplicateTag(d) : ''}
     </div>
     `)
@@ -91,6 +92,30 @@ export default function CardHtml(props: {
       ${props.card_display.map(display => `<div>${escapeMarkup(display(d.data))}</div>`).join('')}
     `)
   }
+
+  function personEventDetails(d: TreeDatum) {
+    if (d.data._new_rel_data || d.data.to_add || d.data.unknown) return ''
+    const events = Array.isArray(d.data.data.events) ? d.data.data.events as Array<{ type?: string; date?: string; place?: string }> : []
+    const birth = events.find(event => event?.type === 'BIRT')
+    const death = events.find(event => event?.type === 'DEAT')
+    const birthDate = formatGenealogyDate(String(d.data.data.birthday || birth?.date || '').trim())
+    const deathDate = formatGenealogyDate(String(death?.date || '').trim())
+    const birthPlace = String(birth?.place || '').trim()
+    const deathPlace = String(death?.place || '').trim()
+    if (!birthDate && !deathDate && !birthPlace && !deathPlace) return ''
+    const row = (marker: string, date: string, place: string) => {
+      if (!date && !place) return ''
+      const summary = [date, place].filter(Boolean).join(' · ')
+      return `<span class="card-event-row"><b aria-hidden="true">${marker}</b><span title="${escapeAttribute(summary)}">${escapeHtml(summary)}</span></span>`
+    }
+    return `<span class="card-event-details">${row('✳', birthDate, birthPlace)}${row('†', deathDate, deathPlace)}</span>`
+  }
+
+  function escapeHtml(value: string) {
+    return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+  }
+
+  function escapeAttribute(value: string) { return escapeHtml(value) }
 
   function newRelDataDisplay(d: TreeDatum) {
     const attr_list = []

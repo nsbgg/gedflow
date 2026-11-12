@@ -52,4 +52,19 @@ export const gedflowJsonV2Schema = z.object({
   images: z.array(z.object({ id: z.string().min(1), personId: z.string().optional(), src: z.string(), name: z.string().optional(), mimeType: z.string().optional() }).passthrough()).default([]),
 }).passthrough();
 
-export type GedflowJson = z.infer<typeof gedflowJsonSchema> | z.infer<typeof gedflowJsonV2Schema>;
+export const gedflowJsonV3Schema = z.object({
+  format: z.literal("gedflow"),
+  version: z.literal(3),
+  about: z.object({
+    application: z.literal("GedFlow"),
+    format: z.literal("GedFlow JSON"),
+    description: z.string().min(1),
+    website: z.string().url(),
+  }),
+  tree: z.object({ title: z.string().min(1) }).passthrough(),
+  people: gedflowJsonV2Schema.shape.people,
+  relationships: gedflowJsonV2Schema.shape.relationships,
+  images: gedflowJsonV2Schema.shape.images,
+}).passthrough();
+
+export type GedflowJson = z.infer<typeof gedflowJsonSchema> | z.infer<typeof gedflowJsonV2Schema> | z.infer<typeof gedflowJsonV3Schema>;

@@ -31,7 +31,7 @@ app.all("/api/auth{/*path}", toNodeHandler(auth));
 attachMcpServer(app);
 
 app.use("/trpc", (req, res, next) => {
-  if(req.path.includes("mcpTokens.")) res.setHeader("Cache-Control", "no-store");
+  if(req.path.includes("mcpTokens.") || req.path.startsWith("/tree.")) res.setHeader("Cache-Control", "no-store");
   if (req.headers.origin && req.headers.origin !== env.CORS_ORIGIN) { res.status(403).end(); return; }
   next();
 });

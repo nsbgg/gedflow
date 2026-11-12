@@ -2,11 +2,21 @@ import type { Data } from "../types/data";
 import { toObservableFamilyModel } from "./observable-family";
 
 export type LayoutSnapshot = {
+  data?: Array<{ data: { id: string }; x: number; y: number }>;
+  graph_links?: Array<{ id: string; d: number[][]; person_ids?: string[] }>;
   observable_layout?: {
     nodes?: Array<{ id: string; x: number; y: number }>;
     paths?: Array<{ family?: string; kind?: string; child?: string; d?: string; person_ids?: string[] }>;
   };
 };
+
+const snapshotNodes = (snapshot: LayoutSnapshot | null) => snapshot?.data
+  ? snapshot.data.map(node => ({ id: node.data.id, x: node.x, y: node.y }))
+  : snapshot?.observable_layout?.nodes || [];
+
+const snapshotPaths = (snapshot: LayoutSnapshot | null) => snapshot?.graph_links
+  ? snapshot.graph_links.map(link => ({ ...link, d: JSON.stringify(link.d) }))
+  : snapshot?.observable_layout?.paths || [];
 
 export type RedrawScope = {
   tier: "none" | "family" | "neighbors" | "full";
@@ -24,8 +34,8 @@ const relationEdges = (data: Data) => {
   return edges;
 };
 
-function pathKey(path: { family?: string; kind?: string; child?: string; person_ids?: string[] }) {
-  return `${path.family || ""}:${path.kind || ""}:${path.child || [...(path.person_ids || [])].sort().join(",")}`;
+function pathKey(path: { id?: string; family?: string; kind?: string; child?: string; person_ids?: string[] }) {
+  return path.id ?? `${path.family || ""}:${path.kind || ""}:${path.child || [...(path.person_ids || [])].sort().join(",")}`;
 }
 
 /**
@@ -43,16 +53,16 @@ export function determineRedrawScope(before: Data, after: Data, previous: Layout
     needed.add(relatedId);
   }
 
-  const beforeNodes = new Map((previous?.observable_layout?.nodes || []).map(node => [node.id, node]));
-  const afterNodes = new Map((next.observable_layout?.nodes || []).map(node => [node.id, node]));
+  const beforeNodes = new Map(snapshotNodes(previous).map(node => [node.id, node]));
+  const afterNodes = new Map(snapshotNodes(next).map(node => [node.id, node]));
   for (const [id, node] of afterNodes) {
     const old = beforeNodes.get(id);
     if (!old || Math.abs(old.x - node.x) > 0.01 || Math.abs(old.y - node.y) > 0.01) needed.add(id);
   }
   for (const id of beforeNodes.keys()) if (!afterNodes.has(id)) needed.add(id);
 
-  const beforePaths = new Map((previous?.observable_layout?.paths || []).map(path => [pathKey(path), path]));
-  const afterPaths = new Map((next.observable_layout?.paths || []).map(path => [pathKey(path), path]));
+  const beforePaths = new Map(snapshotPaths(previous).map(path => [pathKey(path), path]));
+  const afterPaths = new Map(snapshotPaths(next).map(path => [pathKey(path), path]));
   for (const [key, path] of afterPaths) {
     const old = beforePaths.get(key);
     if (!old || old.d !== path.d) for (const id of path.person_ids || []) needed.add(id);

@@ -4,6 +4,7 @@ This project was created with [Better-T-Stack](https://github.com/AmanVarshney01
 
 ## Features
 
+- **Tree history** - Private web/MCP change history, field-level undo and version restoration with a before/after preview. See [Tree history](docs/tree-history.md).
 - **TypeScript** - For type safety and improved developer experience
 - **TanStack Router** - File-based routing with full type safety
 - **TailwindCSS** - Utility-first CSS for rapid UI development

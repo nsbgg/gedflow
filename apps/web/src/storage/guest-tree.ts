@@ -16,6 +16,16 @@ export type GuestTreeRecord = {
   lastActivity: number;
   expiresAt: number;
   sessionId: string;
+  title?: string;
+  history?: GuestHistoryRecord[];
+};
+
+export type GuestHistoryRecord = {
+  revision: number;
+  operation: string;
+  createdAt: string;
+  before: Data;
+  after: Data;
 };
 
 export function isGuestTreeExpired(record: Pick<GuestTreeRecord, "expiresAt">, now = Date.now()) {
@@ -109,8 +119,18 @@ export async function loadGuestTree(now = Date.now()): Promise<GuestTreeRecord |
   return validateTreeRecord(readFallbackTree(), now);
 }
 
-export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEFAULT_GUEST_TIMEOUT_MS) {
+export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEFAULT_GUEST_TIMEOUT_MS, operation = "update_tree", title?: string) {
   const now = Date.now();
+  const previous = await loadGuestTree(now);
+  const history = previous?.history || [];
+  const changed = !previous || JSON.stringify(previous.data) !== JSON.stringify(data);
+  const nextHistory = changed ? [...history, {
+    revision: (history.at(-1)?.revision || 0) + 1,
+    operation: previous ? operation : "create_tree",
+    createdAt: new Date(now).toISOString(),
+    before: previous?.data || [],
+    after: data,
+  }] : history;
   const record = {
     id: RECORD_ID,
     data,
@@ -118,11 +138,27 @@ export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEF
     lastActivity: now,
     expiresAt: now + timeoutMs,
     sessionId: getGuestSessionId(),
+    title: title || previous?.title,
+    history: nextHistory,
   } satisfies GuestTreeRecord;
   try {
     await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
   } catch {
     writeFallbackTree(record);
+  }
+}
+
+export async function appendGuestHistory(entries: Omit<GuestHistoryRecord, "revision">[]) {
+  if (!entries.length) return;
+  const record = await loadGuestTree();
+  if (!record) throw new Error("The imported guest tree is no longer available.");
+  let revision = record.history?.at(-1)?.revision || 0;
+  const history = [...(record.history || []), ...entries.map(entry => ({ ...entry, revision: ++revision }))];
+  const updated = { ...record, history, lastActivity: Date.now(), expiresAt: Date.now() + DEFAULT_GUEST_TIMEOUT_MS };
+  try {
+    await withStore<IDBValidKey>("readwrite", (store) => store.put(updated));
+  } catch {
+    writeFallbackTree(updated);
   }
 }
 
