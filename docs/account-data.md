@@ -16,11 +16,15 @@ The archive uses `format: "gedflow-account"`, `version: 1` and contains:
 - MCP connection metadata, passkey labels and creation timestamps.
 - Session metadata, configured sign-in providers, import metadata and saved
   account layout snapshots.
+- Membership roles and invitations created by the account, without invitation tokens.
 
 It excludes passwords/hashes, session tokens, MCP bearer tokens/hashes, passkey
 credential material, authenticator secrets and recovery codes. Public MCP token
 prefixes remain connection metadata. Other owners' tree documents are excluded.
 Browser guest data is stored separately and is not part of the account archive.
+Shared trees owned by somebody else are not included. Exported layouts belong to
+currently owned trees only; previous shared-tree caches remain stored but are not
+returned by the account archive.
 
 Keep the download private: it contains personal family information. This account
 archive is not a GedFlow tree import file. To produce an importable single-tree

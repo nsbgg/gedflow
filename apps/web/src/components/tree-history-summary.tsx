@@ -28,7 +28,7 @@ export function TreeHistorySummary({ treeId, version, disabled = false, onOpen }
     {history && !history.entries.length && <p>Ab der nächsten gespeicherten Änderung erscheint hier die Historie.</p>}
     {history && history.entries.length > 0 && <ol className="settings-history-list">
       {history.entries.slice(0, 5).map(entry => <li key={entry.revision}><button type="button" disabled={disabled} onClick={() => onOpen(entry.revision)}>
-        <span className="settings-history-revision">#{entry.revision}<span>{entry.source === "mcp" ? "MCP" : entry.source === "baseline" ? "Basis" : "Web"}</span></span>
+        <span className="settings-history-revision">#{entry.revision}<span>{entry.source === "import" ? "Archive import" : entry.source === "mcp" ? "MCP" : entry.source === "baseline" ? "Basis" : "Web"}</span></span>
         <span className="settings-history-description"><strong>{operations[entry.operation] || entry.operation}</strong><span>{entry.actorName}</span>
           <time dateTime={new Date(entry.createdAt).toISOString()}>{new Date(entry.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</time></span>
         <span aria-hidden="true" className="settings-history-chevron">›</span>

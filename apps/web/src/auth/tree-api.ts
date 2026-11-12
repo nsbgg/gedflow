@@ -53,6 +53,7 @@ async function callTreeApi<T>(procedure: "create" | "get" | "update" | "delete" 
     return result;
 }
 const treeRevisions = new Map<string, number>();
+export const knownTreeRevision = (id: string) => treeRevisions.get(id);
 export async function createAccountTree(title: string, data: Data) {
     const created = await callTreeApi<{
         id: string;
@@ -62,6 +63,7 @@ export async function createAccountTree(title: string, data: Data) {
     return created;
 }
 export type AccountTree = {
+    role?: 'owner' | 'editor' | 'viewer';
     id: string;
     title: string;
     sourceFormat: "gedcom" | "json" | "native" | null;
@@ -71,6 +73,7 @@ export function listAccountTrees() {
     return callTreeApi<AccountTree[]>("list");
 }
 export type AccountTreeDocument = {
+    role?: 'owner' | 'editor' | 'viewer';
     id: string;
     title: string;
     sourceFormat: AccountTree["sourceFormat"];
@@ -101,7 +104,7 @@ export function deleteAccountTree(id: string) {
 }
 
 export type HistoryDifference = { entity: string; id: string; label: string; field: string; before: unknown; after: unknown; relatedPeople?: string[] };
-export type TreeHistoryEntry = { revision: number; actorName: string; source: "web" | "mcp" | "baseline"; operation: string; targetRevision: number | null; createdAt: string | Date };
+export type TreeHistoryEntry = { revision: number; actorName: string; source: "web" | "mcp" | "baseline" | "import"; operation: string; targetRevision: number | null; createdAt: string | Date };
 export type TreeHistoryList = { currentRevision: number; entries: TreeHistoryEntry[]; nextCursor: number | null };
 export type TreeHistoryDetail = TreeHistoryEntry & { currentRevision: number; differences: HistoryDifference[]; canUndo: boolean };
 export type TreeHistoryPreview = { currentRevision: number; targetRevision: number; mode: "undo" | "restore"; differences: HistoryDifference[] };

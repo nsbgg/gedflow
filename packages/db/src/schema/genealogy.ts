@@ -28,6 +28,17 @@ export const treeMember = sqliteTable("genealogy_tree_member", {
   createdAt: createdAt(),
 }, (table) => [primaryKey({ columns: [table.treeId, table.userId] }), index("tree_member_user_idx").on(table.userId)]);
 
+export const treeInvitation = sqliteTable('genealogy_tree_invitation', {
+  id: text('id').primaryKey(),
+  treeId: text('tree_id').notNull().references(() => genealogyTree.id, { onDelete: 'cascade' }),
+  createdBy: text('created_by').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  role: text('role', { enum: ['editor', 'viewer'] }).notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: createdAt(),
+}, table => [index('tree_invitation_tree_idx').on(table.treeId)]);
+
 export const person = sqliteTable("genealogy_person", {
   id: text("id").primaryKey(),
   treeId: text("tree_id").notNull().references(() => genealogyTree.id, { onDelete: "cascade" }),

@@ -1,6 +1,8 @@
 import { db } from "@gedflow/db";
 import { genealogyTree, treeMember } from "@gedflow/db/schema/genealogy";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
+import { treeAccess, viewerDocument } from '../services/tree-access';
+import { assertUnlockedChanges, collaborationPresence, collaborativeWrite } from '../services/collaboration';
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../index";
@@ -16,20 +18,23 @@ export const treeRouter = router({
             title: genealogyTree.title,
             sourceFormat: genealogyTree.sourceFormat,
             updatedAt: genealogyTree.updatedAt,
+            role: sql<'owner' | 'editor' | 'viewer'>`CASE WHEN ${genealogyTree.ownerUserId} = ${ctx.session.user.id} THEN 'owner' ELSE ${treeMember.role} END`,
         })
             .from(genealogyTree)
-            .where(eq(genealogyTree.ownerUserId, ctx.session.user.id))
+            .leftJoin(treeMember, and(eq(treeMember.treeId, genealogyTree.id), eq(treeMember.userId, ctx.session.user.id)))
+            .where(or(eq(genealogyTree.ownerUserId, ctx.session.user.id), eq(treeMember.userId, ctx.session.user.id)))
             .orderBy(desc(genealogyTree.updatedAt));
     }),
     get: protectedProcedure
         .input(z.object({ id: z.string().min(1) }))
         .query(async ({ ctx, input }) => {
-        const [tree] = await db
-            .select()
-            .from(genealogyTree)
-            .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id)))
-            .limit(1);
-        return tree ?? null;
+        try {
+          const { tree, role } = await treeAccess(ctx.session.user.id, input.id);
+          return { ...tree, role, data: role === 'viewer' ? viewerDocument(tree.data) : tree.data };
+        } catch (error) {
+          if (error instanceof TRPCError && error.code === 'NOT_FOUND') return null;
+          throw error;
+        }
     }),
     create: protectedProcedure
         .input(z.object({
@@ -72,8 +77,8 @@ export const treeRouter = router({
         data: canonicalDocument,
     }))
         .mutation(async ({ ctx, input }) => {
-        return db.transaction(async (tx) => {
-            const [current] = await tx.select().from(genealogyTree).where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id))).limit(1);
+        return collaborativeWrite(input.id, ctx.session.user.id, () => db.transaction(async (tx) => {
+            const { tree: current } = await treeAccess(ctx.session.user.id, input.id, 'write', tx);
             if (!current)
                 throw new TRPCError({ code: "NOT_FOUND", message: "Family tree not found" });
             if (current.revision !== input.expectedRevision)
@@ -85,15 +90,16 @@ export const treeRouter = router({
                 throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid document" });
             }
             const revision = current.revision + 1;
+            assertUnlockedChanges(input.id, ctx.session.user.id, canonicalDocument.parse(current.data), input.data);
             const updated = await tx.update(genealogyTree).set({ ...(input.title === undefined ? {} : { title: input.title }), data: input.data, revision })
-                .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id), eq(genealogyTree.revision, input.expectedRevision))).returning({ id: genealogyTree.id });
+                .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.revision, input.expectedRevision))).returning({ id: genealogyTree.id });
             if (!updated.length)
                 throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Reload it before saving." });
             await syncNormalizedTree(tx, input.id, input.data, canonicalDocument.parse(current.data));
             await recordTreeHistory(tx, { treeId: input.id, revision, userId: ctx.session.user.id, operation: input.operation || "update_tree",
                 before: { title: current.title, document: canonicalDocument.parse(current.data) }, after: { title: input.title ?? current.title, document: input.data } });
             return { updated: true, revision };
-        });
+        }));
     }),
     history: protectedProcedure.input(historyListInput).query(({ ctx, input }) => listTreeHistory(ctx.session.user.id, input)),
     historyDetail: protectedProcedure.input(historyDetailInput).query(({ ctx, input }) => getTreeHistory(ctx.session.user.id, input)),
@@ -108,10 +114,13 @@ export const treeRouter = router({
     delete: protectedProcedure
         .input(z.object({ id: z.string().min(1) }))
         .mutation(async ({ ctx, input }) => {
+        return collaborativeWrite(input.id, ctx.session.user.id, async () => {
+        if (collaborationPresence(input.id).some(item => item.userId !== ctx.session.user.id)) throw new TRPCError({ code: 'CONFLICT', message: 'Wait until collaborators finish editing before deleting this tree.' });
         const deleted = await db
             .delete(genealogyTree)
             .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id)))
             .returning({ id: genealogyTree.id });
         return { deleted: deleted.length === 1 };
+        });
     }),
 });

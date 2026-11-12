@@ -3,6 +3,7 @@ import { gedflowJsonSchema, gedflowJsonV2Schema, gedflowJsonV3Schema, type Gedfl
 import { fromCanonicalGenealogyTree, toCanonicalGenealogyTree, type CanonicalGenealogyTree } from "../domain/genealogy-model";
 import { normalizeChartData } from "./chart-data";
 import type { LayoutTreeDto } from "../layout/layout-protocol";
+import { gedflowAbout } from '@gedflow/api/domain/gedflow-format';
 
 export type GedflowExportOptions = { title?: string; layout?: LayoutTreeDto; history?: unknown };
 
@@ -52,12 +53,7 @@ export function createGedflowJson(data: Data, options: GedflowExportOptions = {}
   return {
     format: "gedflow",
     version: 3,
-    about: {
-      application: "GedFlow",
-      format: "GedFlow JSON",
-      description: "An open JSON format for family trees, including people, relationships, and image references.",
-      website: "https://example.com/gedflow/",
-    },
+    about: gedflowAbout,
     tree: { title: canonical.title },
     people: canonical.people,
     relationships: canonical.relationships,

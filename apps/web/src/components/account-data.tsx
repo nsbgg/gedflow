@@ -1,3 +1,4 @@
+import { PasswordInput } from './password-input';
 import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { authClient } from '../auth/client';
@@ -52,7 +53,7 @@ export function AccountData() {
     <ConfirmDialog open={mode !== null} title={mode === 'delete' ? 'Permanently delete your account?' : 'Export your account?'}
       confirmLabel={mode === 'delete' ? 'Permanently delete account' : 'Download export'} busy={busy} onCancel={() => { if (!busy) open(null); }} onConfirm={confirm}
       message={<span className="account-data-confirm-fields"><span>{mode === 'delete' ? 'This cannot be undone. All your owned trees and their history will be deleted. Other owners’ trees and browser guest data stay available.' : 'This file contains private family data, including images and available history. It is an account archive; use Export GedFlow in the editor for an importable single-tree file.'}</span>
-        <label className="account-auth-field">Current password<input type="password" autoComplete="current-password" maxLength={128} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
+        <label className="account-auth-field">Current password<PasswordInput autoComplete="current-password" maxLength={128} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
         {mode === 'delete' && <label className="account-auth-field">Type DELETE to confirm<input type="text" autoComplete="off" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} /></label>}
         {error && <span className="account-security-error" role="alert">{error}</span>}
       </span>} />

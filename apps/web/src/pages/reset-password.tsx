@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/password-input';
 import { useState, type FormEvent } from 'react';
 import { authClient } from '../auth/client';
 import { useAuthCapabilities } from '../auth/capabilities';
@@ -53,8 +54,8 @@ export default function ResetPasswordPage() {
         <form className="account-page-auth-form" aria-busy={busy} onSubmit={event => void submit(event)}>
           <fieldset className="account-access-fields" disabled={busy}>
           {token ? <>
-            <label className="account-auth-field">New password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} aria-describedby="password-help" value={password} onChange={event => setPassword(event.target.value)} required /><small id="password-help">Use at least 8 characters.</small></label>
-            <label className="account-auth-field">Confirm password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} aria-invalid={confirmation.length > 0 && password !== confirmation} value={confirmation} onChange={event => setConfirmation(event.target.value)} required /></label>
+            <label className="account-auth-field">New password<PasswordInput autoComplete="new-password" minLength={8} maxLength={128} aria-describedby="password-help" value={password} onChange={event => setPassword(event.target.value)} required /><small id="password-help">Use at least 8 characters.</small></label>
+            <label className="account-auth-field">Confirm password<PasswordInput autoComplete="new-password" minLength={8} maxLength={128} aria-invalid={confirmation.length > 0 && password !== confirmation} value={confirmation} onChange={event => setConfirmation(event.target.value)} required /></label>
           </> : <label className="account-auth-field">Email address<input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={event => setEmail(event.target.value)} required /></label>}
           </fieldset>
           <button className="control-button control-button-lime" type="submit" disabled={busy}>{busy ? 'Please wait...' : token ? 'Save new password' : 'Send reset link'}</button>

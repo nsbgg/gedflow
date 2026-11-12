@@ -1,5 +1,5 @@
-import { escapeMarkup, safeImageUrl } from "./safe-content"
 import * as d3 from "d3"
+import { escapeMarkup, safeImageUrl } from "./safe-content"
 import {personSvgIcon, miniTreeSvgIcon, plusSvgIcon} from "./icons"
 import {handleCardDuplicateToggle} from "../features/duplicates-toggle/duplicates-toggle-renderer"
 import { Store } from "../types/store";

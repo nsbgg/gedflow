@@ -9,6 +9,7 @@ import { genderSchema } from "../domain/gender";
 import { canonicalDocument, validateDocumentReferences, type CanonicalDocument } from "./tree-document";
 import { syncNormalizedTree } from "./tree-storage";
 import { recordTreeHistory, type HistoryActor } from "./tree-history";
+import { assertUnlockedChanges, collaborativeWrite } from './collaboration';
 export const editBase = {
     treeId: z.string().min(1).max(200),
     expectedRevision: z.number().int().nonnegative(),
@@ -78,8 +79,8 @@ function validateNewRelationship(document: CanonicalDocument, relation: Canonica
 async function editTree<T extends Record<string, unknown>>(userId: string, operation: string, input: z.infer<typeof createPersonInput> | z.infer<typeof updatePersonInput> | z.infer<typeof createRelationshipInput> | z.infer<typeof updateRelationshipInput>, edit: (document: CanonicalDocument) => T, actor?: HistoryActor): Promise<T & { treeId: string; revision: number }> {
     const { expectedRevision, requestId, treeId, ...payload } = input;
     const requestHash = createHash("sha256").update(JSON.stringify({ operation, payload })).digest("hex");
-    return db.transaction(async (tx) => {
-        const [tree] = await tx.select().from(genealogyTree).where(and(eq(genealogyTree.id, treeId), eq(genealogyTree.ownerUserId, userId))).limit(1);
+    return collaborativeWrite(treeId, userId, () => db.transaction(async (tx) => {
+        const { tree } = await treeAccess(userId, treeId, 'write', tx);
         if (!tree)
             throw new TRPCError({ code: "NOT_FOUND", message: "Family tree not found" });
         const [receipt] = await tx.select().from(treeChange).where(and(eq(treeChange.treeId, treeId), eq(treeChange.requestId, requestId))).limit(1);
@@ -102,8 +103,9 @@ async function editTree<T extends Record<string, unknown>>(userId: string, opera
             throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid tree edit" });
         }
         const revision = tree.revision + 1;
+        assertUnlockedChanges(treeId, userId, previous, document);
         const changed = await tx.update(genealogyTree).set({ data: document, revision })
-            .where(and(eq(genealogyTree.id, treeId), eq(genealogyTree.ownerUserId, userId), eq(genealogyTree.revision, expectedRevision))).returning({ id: genealogyTree.id });
+            .where(and(eq(genealogyTree.id, treeId), eq(genealogyTree.revision, expectedRevision))).returning({ id: genealogyTree.id });
         if (!changed.length)
             throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Reload it before editing" });
         await syncNormalizedTree(tx, treeId, document, previous);
@@ -111,7 +113,7 @@ async function editTree<T extends Record<string, unknown>>(userId: string, opera
         const result = { treeId, revision, ...details };
         await tx.insert(treeChange).values({ treeId, requestId, userId, requestHash, revision, operation, result });
         return result;
-    });
+    }));
 }
 export function createPerson(userId: string, raw: z.input<typeof createPersonInput>, actor?: HistoryActor) {
     const input = createPersonInput.parse(raw);
@@ -164,3 +166,4 @@ export function updateRelationship(userId: string, raw: z.input<typeof updateRel
         return { relationship: relation, layoutChanged: true };
     }, actor);
 }
+import { treeAccess } from './tree-access';

@@ -1,9 +1,9 @@
 import { auth } from '@gedflow/auth';
 import { db } from '@gedflow/db';
 import { user, session, account, passkey, rateLimit } from '@gedflow/db/schema/auth';
-import { genealogyTree, importSession, layoutSnapshot } from '@gedflow/db/schema/genealogy';
+import { genealogyTree, importSession, layoutSnapshot, treeMember, treeInvitation } from '@gedflow/db/schema/genealogy';
 import { treeHistory } from '@gedflow/db/schema/tree-history';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { exportTreeHistory } from './tree-history';
 import { listMcpTokens } from './mcp-tokens';
@@ -37,6 +37,9 @@ export async function exportAccountData(userId: string) {
     document: tree.data, history: await exportTreeHistory(userId, { treeId: tree.id }) });
   return { format: 'gedflow-account' as const, version: 1, exportedAt: new Date().toISOString(), profile,
     trees: exportedTrees,
+    memberships: await db.select({ treeId: treeMember.treeId, role: treeMember.role }).from(treeMember).where(eq(treeMember.userId, userId)),
+    invitations: await db.select({ treeId: treeInvitation.treeId, email: treeInvitation.email, role: treeInvitation.role, expiresAt: treeInvitation.expiresAt })
+      .from(treeInvitation).where(eq(treeInvitation.createdBy, userId)),
     connections: await listMcpTokens(userId),
     passkeys: await db.select({ name: passkey.name, createdAt: passkey.createdAt }).from(passkey).where(eq(passkey.userId, userId)),
     sessions: await db.select({ createdAt: session.createdAt, expiresAt: session.expiresAt,
@@ -44,7 +47,8 @@ export async function exportAccountData(userId: string) {
     signInMethods: await db.select({ provider: account.providerId, createdAt: account.createdAt }).from(account).where(eq(account.userId, userId)),
     imports: await db.select({ fileName: importSession.fileName, sourceFormat: importSession.sourceFormat,
       status: importSession.status, createdAt: importSession.createdAt }).from(importSession).where(eq(importSession.userId, userId)),
-    layouts: await db.select({ treeKey: layoutSnapshot.treeKey, layout: layoutSnapshot.layout }).from(layoutSnapshot).where(eq(layoutSnapshot.userId, userId)),
+    layouts: trees.length ? await db.select({ treeKey: layoutSnapshot.treeKey, layout: layoutSnapshot.layout }).from(layoutSnapshot)
+      .where(and(eq(layoutSnapshot.userId, userId), inArray(layoutSnapshot.treeKey, trees.map(tree => `account:${tree.id}`)))) : [],
   };
 }
 

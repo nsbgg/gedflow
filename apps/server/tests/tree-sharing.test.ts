@@ -1,0 +1,136 @@
+import { beforeAll, afterAll, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const directory = mkdtempSync(join(tmpdir(), 'gedflow-sharing-'));
+process.env.DATABASE_URL = `file:${join(directory, 'test.db').replaceAll('\\', '/')}`;
+process.env.BETTER_AUTH_SECRET = 'synthetic-sharing-secret-never-production-123456';
+process.env.BETTER_AUTH_URL = 'http://localhost:3000'; process.env.CORS_ORIGIN = 'http://localhost:3001'; process.env.NODE_ENV = 'test';
+const { db } = await import('@gedflow/db');
+const { user } = await import('@gedflow/db/schema/auth');
+const { appRouter } = await import('@gedflow/api/routers/index');
+const { layoutSnapshot } = await import('@gedflow/db/schema/genealogy');
+const { exportAccountData } = await import('@gedflow/api/services/account-data');
+const { connectCollaborator, disconnectCollaborator, collaborationPresence, selectCollaborativePerson, collaborativeWrite } = await import('@gedflow/api/services/collaboration');
+const { parseGedflowJson } = await import('../../web/src/utils/gedflow-json');
+const client = (db as any).$client;
+const caller = (id: string) => appRouter.createCaller({ auth: null, session: { user: { id } }, headers: new Headers() } as any);
+const owner = caller('owner'), editor = caller('editor'), viewer = caller('viewer'), stranger = caller('stranger');
+const person = (id: string, living?: boolean, birthday?: string) => ({ id, gender: 'U' as const, ...(living === undefined ? {} : { isLiving: living }), names: [{ type: 'birth', value: `${id} PRIVATE NAME`, customLeak: 'private metadata' }], events: birthday ? [{ type: 'BIRT', date: birthday }] : [], notes: ['private note'], residences: [], media: [], rawData: {} });
+const data = { format: 'gedflow' as const, version: 3 as const, tree: { title: 'Shared test tree', privateMetadata: 'private layout' },
+  people: [person('deceased', false), person('living', true), person('unknown'), person('old', true, '01.01.1800')], relationships: [],
+  images: [{ id: 'photo', personId: 'living', src: 'test:private-photo' }], history: { secret: 'embedded historical data' }, layout: { secret: 'embedded private layout' } };
+let treeId: string;
+beforeAll(async () => {
+  const migrations = new URL('../../../packages/db/src/migrations/', import.meta.url);
+  for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) await client.executeMultiple(readFileSync(new URL(file, migrations), 'utf8'));
+  for (const id of ['owner', 'editor', 'viewer', 'stranger']) await db.insert(user).values({ id, name: id, email: `${id}@example.test`, emailVerified: id !== 'stranger' });
+  treeId = (await owner.tree.create({ title: 'Shared test tree', data })).id;
+});
+afterAll(() => { client.close(); try { rmSync(directory, { recursive: true, force: true }); } catch (error) { if (!['EBUSY', 'EPERM'].includes((error as NodeJS.ErrnoException).code || '')) throw error; } });
+
+test('invitations are owner-only, hashed, email-bound, expiring and single-use', async () => {
+  expect(await stranger.tree.get({ id: treeId })).toBeNull();
+  await expect(stranger.sharing.invite({ treeId, email: 'stranger@example.test', role: 'editor' })).rejects.toThrow('not found');
+  const invite = await owner.sharing.invite({ treeId, email: 'viewer@example.test', role: 'viewer' });
+  const stored = await client.execute({ sql: 'SELECT token_hash FROM genealogy_tree_invitation WHERE id=?', args: [invite.id] });
+  expect(stored.rows[0].token_hash).not.toBe(invite.token);
+  expect(JSON.stringify(await owner.sharing.list({ treeId }))).not.toContain(invite.token);
+  await expect(editor.sharing.accept({ token: invite.token })).rejects.toThrow('invited account');
+  expect(await viewer.sharing.accept({ token: invite.token })).toEqual({ treeId, role: 'viewer' });
+  await expect(viewer.sharing.accept({ token: invite.token })).rejects.toThrow();
+  const unverified = await owner.sharing.invite({ treeId, email: 'stranger@example.test', role: 'viewer' });
+  await expect(stranger.sharing.accept({ token: unverified.token })).rejects.toThrow();
+  await owner.sharing.revokeInvitation({ treeId, id: unverified.id });
+  await expect(stranger.sharing.accept({ token: unverified.token })).rejects.toThrow();
+  const expired = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
+  await client.execute({ sql: 'UPDATE genealogy_tree_invitation SET expires_at=? WHERE id=?', args: [Date.now() - 1, expired.id] });
+  await expect(editor.sharing.accept({ token: expired.token })).rejects.toThrow();
+});
+
+test('viewer delivery removes private records, embedded snapshots and historical data', async () => {
+  const result = await viewer.tree.get({ id: treeId });
+  expect(result!.role).toBe('viewer');
+  const doc = result!.data as any;
+  expect(doc.people.map((item: any) => item.id)).toEqual(['deceased', 'old']);
+  expect(parseGedflowJson(doc)).toHaveLength(2);
+  for (const privateText of ['living PRIVATE NAME', 'unknown PRIVATE NAME', 'private note', 'customLeak', 'private-photo', 'embedded historical', 'private layout']) expect(JSON.stringify(doc)).not.toContain(privateText);
+  expect((await viewer.tree.list()).some(tree => tree.id === treeId)).toBe(true);
+  await expect(viewer.tree.update({ id: treeId, expectedRevision: 0, data })).rejects.toThrow('not found');
+  await expect(viewer.tree.historyExport({ treeId })).rejects.toThrow('not found');
+  await expect(viewer.tree.historyDetail({ treeId, revision: 0 })).rejects.toThrow('not found');
+  await expect(viewer.sharing.list({ treeId })).rejects.toThrow();
+  expect(await viewer.tree.delete({ id: treeId })).toEqual({ deleted: false });
+});
+
+test('editors collaborate with revision conflicts and attribution; downgrades and revocation apply immediately', async () => {
+  const invite = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
+  await editor.sharing.accept({ token: invite.token });
+  expect(((await editor.tree.get({ id: treeId }))!.data as any).people).toHaveLength(4);
+  expect(await editor.tree.update({ id: treeId, expectedRevision: 0, data, title: 'Edited collaboratively' })).toEqual({ updated: true, revision: 1 });
+  await expect(owner.tree.update({ id: treeId, expectedRevision: 0, data })).rejects.toThrow('changed');
+  expect((await owner.tree.historyDetail({ treeId, revision: 1 })).actorName).toBe('editor');
+  expect((await editor.tree.historyExport({ treeId })).entries).toHaveLength(2);
+  await expect(editor.sharing.changeRole({ treeId, userId: 'viewer', role: 'editor' })).rejects.toThrow();
+  await expect(owner.sharing.changeRole({ treeId, userId: 'owner', role: 'viewer' })).rejects.toThrow('owner role');
+  const staleEditorInvite = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
+  await owner.sharing.changeRole({ treeId, userId: 'editor', role: 'viewer' });
+  await expect(editor.sharing.accept({ token: staleEditorInvite.token })).rejects.toThrow();
+  expect(((await editor.tree.get({ id: treeId }))!.data as any).people).toHaveLength(2);
+  await expect(editor.tree.update({ id: treeId, expectedRevision: 1, data })).rejects.toThrow();
+  const staleViewerInvite = await owner.sharing.invite({ treeId, email: 'viewer@example.test', role: 'editor' });
+  await owner.sharing.removeMember({ treeId, userId: 'viewer' });
+  await expect(viewer.sharing.accept({ token: staleViewerInvite.token })).rejects.toThrow();
+  expect(await viewer.tree.get({ id: treeId })).toBeNull();
+  expect((await viewer.tree.list()).some(tree => tree.id === treeId)).toBe(false);
+});
+
+test('stored shared layouts cannot bypass viewer permissions or account exports', async () => {
+  const key = { sessionId: crypto.randomUUID(), treeKey: `account:${treeId}`, dataSignature: 'test', settingsSignature: 'test', engineVersion: 'test' };
+  await db.insert(layoutSnapshot).values({ ...key, id: crypto.randomUUID(), userId: 'editor',
+    layout: { privateName: 'Living private layout' }, lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 60_000) });
+  expect(await editor.layoutCache.load(key)).toBeNull();
+  expect(await editor.layoutCache.save({ ...key, layout: {} })).toEqual({ saved: false });
+  const archive = await exportAccountData('editor');
+  expect(archive.layouts).toEqual([]);
+  expect(JSON.stringify(archive)).not.toContain('Living private layout');
+  const retained = await client.execute({ sql: 'SELECT id FROM layout_snapshot WHERE user_id=?', args: ['editor'] });
+  expect(retained.rows).toHaveLength(1);
+});
+
+test('person locks enforce API, relationship, image and history writes and release safely', async () => {
+  await owner.sharing.changeRole({ treeId, userId: 'editor', role: 'editor' });
+  const connectionId = crypto.randomUUID();
+  const secondId = crypto.randomUUID();
+  connectCollaborator(connectionId, { treeId, userId: 'owner', name: 'Owner', image: null });
+  connectCollaborator(secondId, { treeId, userId: 'editor', name: 'Editor', image: null });
+  try {
+    await owner.collaboration.select({ treeId, connectionId, personId: 'deceased' });
+    await expect(editor.collaboration.select({ treeId, connectionId, personId: null })).rejects.toThrow('Reconnect');
+    await expect(editor.collaboration.select({ treeId, connectionId: secondId, personId: 'deceased' })).rejects.toThrow('being edited');
+    const current = (await editor.tree.get({ id: treeId }))!;
+    const changed = structuredClone(current.data) as any;
+    changed.people[0].notes = ['parallel edit'];
+    await expect(editor.tree.update({ id: treeId, expectedRevision: current.revision, data: changed })).rejects.toThrow('being edited');
+    await expect(editor.tree.updatePerson({ treeId, expectedRevision: current.revision, requestId: crypto.randomUUID(), personId: 'deceased', name: 'Parallel name' })).rejects.toThrow('being edited');
+    const image = structuredClone(current.data) as any;
+    image.images.push({ id: 'locked-photo', personId: 'deceased', src: 'test:photo' });
+    await expect(editor.tree.update({ id: treeId, expectedRevision: current.revision, data: image })).rejects.toThrow('being edited');
+    await expect(editor.tree.createRelationship({ treeId, expectedRevision: current.revision, requestId: crypto.randomUUID(), type: 'partner', personIds: ['deceased', 'living'], childIds: [] })).rejects.toThrow('being edited');
+    expect(collaborationPresence(treeId)[0]?.userId).toBe('owner');
+    const independent = await editor.tree.updatePerson({ treeId, expectedRevision: current.revision, requestId: crypto.randomUUID(), personId: 'living', name: 'Independent edit' });
+    const ownEdit = await owner.tree.updatePerson({ treeId, expectedRevision: independent.revision, requestId: crypto.randomUUID(), personId: 'deceased', name: 'Owner edit' });
+    await expect(editor.tree.historyApply({ treeId, revision: 0, mode: 'restore', expectedRevision: ownEdit.revision, requestId: crypto.randomUUID() })).rejects.toThrow('being edited');
+    let finish!: () => void;
+    const pending = collaborativeWrite(treeId, 'owner', () => new Promise<void>(resolve => { finish = resolve; }));
+    try { expect(() => selectCollaborativePerson(secondId, treeId, 'editor', 'living')).toThrow('synchronized'); }
+    finally { finish(); await pending; }
+    selectCollaborativePerson(secondId, treeId, 'editor', 'living');
+    disconnectCollaborator(connectionId);
+    await editor.collaboration.select({ treeId, connectionId: secondId, personId: 'deceased' });
+    expect(collaborationPresence(treeId).find(item => item.personId === 'deceased')?.userId).toBe('editor');
+    const now = Date.now;
+    try { Date.now = () => now() + 31_000; expect(collaborationPresence(treeId)).toEqual([]); } finally { Date.now = now; }
+    expect(() => selectCollaborativePerson(secondId, treeId, 'editor', 'deceased')).toThrow('Reconnect');
+  } finally { disconnectCollaborator(connectionId); disconnectCollaborator(secondId); }
+});

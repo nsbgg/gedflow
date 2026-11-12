@@ -5,6 +5,7 @@ import { authClient } from "../auth/client";
 import { getAccountTree, updateAccountTree, type AccountTreeDocument } from "../auth/tree-api";
 import { GedFlowToast } from "../components/gedflow-toast";
 import { parseGedflowJson } from "../utils/gedflow-json";
+import { TreeSharing } from '../components/tree-sharing';
 
 export default function AccountTreeDetailsPage() {
   const navigate = useNavigate();
@@ -107,7 +108,7 @@ export default function AccountTreeDetailsPage() {
                 <button type="submit" className="account-profile-save" disabled={saving || title.trim() === tree.title} aria-label="Save family tree name" title={saving ? "Saving" : "Save changes"}>
                   {saving ? <span className="account-profile-saving" aria-hidden="true" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
                 </button>
-              </> : <button type="button" className="account-profile-edit" aria-label="Edit family tree name" title="Edit name" onClick={() => { setTitle(tree.title); setEditingTitle(true); setMessage(null); }}>
+              </> : <button type="button" className="account-profile-edit" disabled={tree.role === 'viewer'} aria-label="Edit family tree name" title="Edit name" onClick={() => { setTitle(tree.title); setEditingTitle(true); setMessage(null); }}>
                 <Pencil aria-hidden="true" />
               </button>}
             </div>
@@ -125,8 +126,7 @@ export default function AccountTreeDetailsPage() {
           <div><span className="account-page-eyebrow">Access</span><h2>Sharing</h2></div>
           <Share2 aria-hidden="true" />
         </div>
-        <p className="account-page-muted">Sharing settings for this family tree will be managed here.</p>
-        <p className="account-tree-sharing-status">Only you can access this tree right now.</p>
+        <TreeSharing treeId={tree.id} role={tree.role || 'owner'} />
       </section>
     </div>}
     {message && <GedFlowToast kind={message.includes("could not") || message.includes("Enter") ? "error" : "success"} message={message} />}

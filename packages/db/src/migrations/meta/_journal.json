@@ -64,6 +64,13 @@
       "when": 1794220180210,
       "tag": "0008_broken_the_hand",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1794239603639,
+      "tag": "0009_sleepy_johnny_blaze",
+      "breakpoints": true
     }
   ]
 }

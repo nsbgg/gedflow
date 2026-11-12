@@ -16,7 +16,7 @@ export const treeHistory = sqliteTable("genealogy_tree_history", {
   revision: integer("revision").notNull(),
   userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
   actorName: text("actor_name").notNull(),
-  source: text("source", { enum: ["web", "mcp", "baseline"] }).notNull(),
+  source: text("source", { enum: ["web", "mcp", "baseline", "import"] }).notNull(),
   operation: text("operation").notNull(),
   targetRevision: integer("target_revision"),
   before: text("before_state", { mode: "json" }).$type<HistoryState>(),

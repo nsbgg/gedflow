@@ -17,6 +17,41 @@ const setup = (size = 1) => {
 };
 
 describe("backend layout job pooling", () => {
+  test('isolates previous geometry in both running work and completed cache entries', () => {
+    const { pool, workers } = setup(2);
+    const previous = (x: number) => ({ data: [{ id: 'old' }], tree: { nodes: [{ personId: 'a', x }] } });
+    const first = { ...input(), previous: previous(987654) };
+    const second = { ...input(), previous: previous(200) };
+    const messages: LayoutMessage[] = [];
+    pool.subscribe(first, 'untrusted', () => {}, true);
+    pool.subscribe(second, 'other', message => messages.push(message), true);
+    expect(workers).toHaveLength(2);
+    workers[0]!.reply('result-chunk', { kind: 'nodes', items: [{ personId: 'a', x: 987654 }] });
+    workers[0]!.reply('complete');
+    expect(messages).toEqual([]);
+    const replay: LayoutMessage[] = [];
+    pool.subscribe(structuredClone(first), 'identical', message => replay.push(message), true);
+    expect(replay.some(message => message.type === 'complete')).toBe(true);
+    pool.subscribe(input(), 'no-previous', () => {}, true);
+    expect(workers[0]!.sent).toHaveLength(2);
+    expect(workers[0]!.sent[1].previous).toBeUndefined();
+    expect(messages).toEqual([]);
+    pool.close();
+  });
+  test('reuses the same completed collaborative layout including paths and isolates changed input', () => {
+    const { pool, workers } = setup();
+    const first: LayoutMessage[] = [], second: LayoutMessage[] = [];
+    pool.subscribe(input(), 'a', message => first.push(message), true);
+    workers[0]!.reply('result-start', { counts: { data: 1, nodes: 1, links: 1 } });
+    workers[0]!.reply('result-chunk', { kind: 'links', items: [{ path: 'M0 0L10 10' }] });
+    workers[0]!.reply('complete');
+    pool.subscribe(input(), 'b', message => second.push(message), true);
+    expect(workers[0]!.sent).toHaveLength(1);
+    expect(first.map(({ requestId, ...message }) => message)).toEqual(second.map(({ requestId, ...message }) => message));
+    pool.subscribe(input('changed'), 'c', () => {}, true);
+    expect(workers[0]!.sent).toHaveLength(2);
+    pool.close();
+  });
   test("shares a running calculation, replays chunks and preserves each request ID", () => {
     const { pool, workers } = setup();
     const first: LayoutMessage[] = [], second: LayoutMessage[] = [];

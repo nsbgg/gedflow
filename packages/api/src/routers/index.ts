@@ -3,6 +3,8 @@ import { treeRouter } from "./tree";
 import { layoutCacheRouter } from "./layout-cache";
 import { mcpTokensRouter } from "./mcp-tokens";
 import { accountRouter } from './account';
+import { sharingRouter } from './sharing';
+import { collaborationRouter } from './collaboration';
 
 export const appRouter = router({
   healthCheck: publicProcedure.query(() => {
@@ -18,5 +20,7 @@ export const appRouter = router({
   layoutCache: layoutCacheRouter,
   mcpTokens: mcpTokensRouter,
   account: accountRouter,
+  sharing: sharingRouter,
+  collaboration: collaborationRouter,
 });
 export type AppRouter = typeof appRouter;

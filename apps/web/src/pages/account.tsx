@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/password-input';
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Pencil } from "lucide-react";
@@ -10,6 +11,7 @@ import { McpConnections } from "../components/mcp-connections";
 import { AccountAccessLayout } from '../components/account-access-layout';
 import { AccountSecurity } from '../components/account-security';
 import { AccountData } from '../components/account-data';
+import { TreeInvitationAcceptance } from '../components/tree-sharing';
 import { PasskeySignIn } from '../components/passkey-sign-in';
 import { deleteAccountTree, listAccountTrees, type AccountTree } from "../auth/tree-api";
 
@@ -219,13 +221,14 @@ export default function AccountPage() {
       <AccountAccessLayout title={authMode === 'sign-in' ? 'Welcome back' : 'Create your account'}
         description={authMode === 'sign-in' ? 'Sign in to pick up your family story.' : 'Save your family trees and keep your family story together.'}
         backHref={accountReturnTo} backLabel="Back to GedFlow">
+          <TreeInvitationAcceptance signedIn={false} />
           <form className="account-page-auth-form" onSubmit={(event) => void submitAccount(event)}>
             {authMode === "sign-up" && <label className="account-auth-field">Name<input value={authName} onChange={(event) => setAuthName(event.target.value)} autoComplete="name" /></label>}
             {authMode === "sign-up" && <label className="account-auth-field">Username<input value={authUsername} onChange={(event) => setAuthUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={30} required /></label>}
             <label className="account-auth-field">{authMode === "sign-in" ? "Email or username" : "Email"}<input type={authMode === "sign-in" ? "text" : "email"} value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder={authMode === "sign-in" ? "you@example.com or username" : "you@example.com"} autoComplete={authMode === "sign-in" ? "username" : "email"} required /></label>
-            <label className="account-auth-field">Password<input type="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={authMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />{authMode === "sign-up" && <small>At least 8 characters</small>}</label>
-            {authMode === "sign-up" && <label className="account-auth-field">Confirm password<input type="password" value={authPasswordConfirmation} onChange={(event) => setAuthPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={authPasswordConfirmation.length > 0 && authPassword !== authPasswordConfirmation} /></label>}
-            <button type="submit" className="control-button control-button-lime" disabled={authBusy}>{authBusy ? "Please waitâ€¦" : authMode === "sign-in" ? "Sign in" : "Create account"}</button>
+            <label className="account-auth-field">Password<PasswordInput value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={authMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />{authMode === "sign-up" && <small>At least 8 characters</small>}</label>
+            {authMode === "sign-up" && <label className="account-auth-field">Confirm password<PasswordInput value={authPasswordConfirmation} onChange={(event) => setAuthPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={authPasswordConfirmation.length > 0 && authPassword !== authPasswordConfirmation} /></label>}
+            <button type="submit" className="control-button control-button-lime" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "sign-in" ? "Sign in" : "Create account"}</button>
             <button type="button" className="account-mode-toggle" onClick={() => { setAuthMode(authMode === "sign-in" ? "sign-up" : "sign-in"); setAuthPasswordConfirmation(""); setAuthMessage(null); }}>{authMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
           </form>
           {authMode === 'sign-in' && <a className="account-access-secondary" href="/reset-password">Forgot password?</a>}
@@ -260,6 +263,7 @@ export default function AccountPage() {
       </header>
 
       <div className="account-page-body">
+        <TreeInvitationAcceptance signedIn />
         <aside className="account-sidebar" aria-label="Account sections">
           <span className="account-page-eyebrow">Account menu</span>
           <nav>
@@ -323,7 +327,7 @@ export default function AccountPage() {
             </div>
             <button type="button" className="control-button control-button-lime account-new-tree-button" onClick={startNewTree}>New tree</button>
           </div>
-          {loadingTrees && <p className="account-page-muted">Loading family treesâ€¦</p>}
+          {loadingTrees && <p className="account-page-muted">Loading family trees…</p>}
           {treeError && <p className="account-page-error" role="alert">{treeError}</p>}
           {!loadingTrees && !treeError && trees.length === 0 && <p className="account-page-muted">No saved family trees yet. Import one from the family tree view.</p>}
           <div className="account-tree-list">
@@ -331,13 +335,13 @@ export default function AccountPage() {
               <article className="account-tree-item" key={tree.id}>
                 <div>
                   <h3>{tree.title}</h3>
-                  <small>{tree.sourceFormat || "native"} {"\u00B7"} Updated {formatUpdatedAt(tree.updatedAt)}</small>
+                  <small>{tree.role && tree.role !== 'owner' ? `Shared · ${tree.role}` : tree.sourceFormat || "native"} {"\u00B7"} Updated {formatUpdatedAt(tree.updatedAt)}</small>
                 </div>
                 <div className="account-tree-actions">
                 <button type="button" className="account-tree-edit account-icon-button" onClick={() => void navigate({ to: "/account/trees/$treeId", params: { treeId: tree.id } })} aria-label={`Edit ${tree.title}`} title="Edit family tree"><Pencil aria-hidden="true" /></button>
                 <button type="button" className="account-tree-open" onClick={() => openTree(tree.id)}>Open</button>
-                <button type="button" className="account-tree-delete" onClick={() => setTreeToDelete(tree)} disabled={deletingTreeId === tree.id}>
-                  {deletingTreeId === tree.id ? "Deletingâ€¦" : "Delete"}
+                <button type="button" className="account-tree-delete" onClick={() => setTreeToDelete(tree)} disabled={deletingTreeId === tree.id || (!!tree.role && tree.role !== 'owner')}>
+                  {deletingTreeId === tree.id ? "Deleting…" : "Delete"}
                 </button>
                 </div>
               </article>
@@ -357,7 +361,7 @@ export default function AccountPage() {
         confirmLabel="Delete"
         cancelLabel="Cancel"
         busy={treeToDelete !== null && deletingTreeId === treeToDelete.id}
-        busyLabel="Deletingâ€¦"
+        busyLabel="Deleting…"
         onCancel={() => {
           if (!deletingTreeId) setTreeToDelete(null);
         }}

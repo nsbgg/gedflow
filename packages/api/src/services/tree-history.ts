@@ -11,6 +11,8 @@ import { canonicalDocument, validateDocumentReferences } from "./tree-document";
 import { diffTreeStates, undoTreeChange, type TreeState } from "./tree-history-diff";
 import { syncNormalizedTree } from "./tree-storage";
 import { loadHistoryStates, storeHistoryStates } from "./tree-history-objects";
+import { treeAccess } from './tree-access';
+import { assertUnlockedChanges, collaborativeWrite } from './collaboration';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type HistoryActor = { source: "web" | "mcp"; connectionName?: string };
@@ -41,9 +43,7 @@ export const historyPreviewInput = historyDetailInput.extend({ mode: z.enum(["un
 export const historyApplyInput = historyPreviewInput.extend({ expectedRevision: z.number().int().nonnegative(), requestId: z.string().min(1).max(128) });
 
 async function ownedTree(userId: string, treeId: string, connection: typeof db | Transaction = db) {
-  const [tree] = await connection.select().from(genealogyTree).where(and(eq(genealogyTree.id, treeId), eq(genealogyTree.ownerUserId, userId))).limit(1);
-  if (!tree) throw new TRPCError({ code: "NOT_FOUND", message: "Family tree not found" });
-  return tree;
+  return (await treeAccess(userId, treeId, 'write', connection)).tree;
 }
 async function historyEntry(treeId: string, revision: number, connection: typeof db | Transaction = db) {
   const [entry] = await connection.select().from(treeHistory).where(and(eq(treeHistory.treeId, treeId), eq(treeHistory.revision, revision))).limit(1);
@@ -96,7 +96,7 @@ const historyArchiveInput = z.object({
     version: z.literal(1),
     entries: z.array(z.object({
       revision: z.number().int().nonnegative(), actorName: z.string().min(1).max(200),
-      source: z.enum(["web", "mcp", "baseline"]), operation: z.string().min(1).max(100),
+      source: z.enum(["web", "mcp", "baseline", "import"]), operation: z.string().min(1).max(100),
       targetRevision: z.number().int().nonnegative().nullable(), createdAt: z.coerce.date(),
       before: z.object({ title: z.string().min(1).max(160), document: canonicalDocument }).nullable(),
       after: z.object({ title: z.string().min(1).max(160), document: canonicalDocument }),
@@ -122,9 +122,11 @@ export async function importTreeHistory(userId: string, raw: z.input<typeof hist
     const states = input.archive.entries.flatMap(entry => [entry.before, entry.after]);
     const references = await storeHistoryStates(tx, input.treeId, states);
     const revisionMap = new Map(sourceRevisions.map(revision => [revision, revision + offset]));
+    const [importer] = await tx.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1);
+    const importedAt = new Date();
     const rows = input.archive.entries.map((entry, index) => ({
-      treeId: input.treeId, revision: entry.revision + offset, userId, actorName: entry.actorName,
-      source: entry.source, operation: entry.operation,
+      treeId: input.treeId, revision: entry.revision + offset, userId, actorName: `${importer?.name || "Account user"} (archive import ${importedAt.toISOString()}; claimed author: ${entry.actorName})`.slice(0, 200),
+      source: "import" as const, operation: entry.operation,
       targetRevision: entry.targetRevision === null ? null : revisionMap.get(entry.targetRevision) ?? entry.targetRevision + offset,
       before: references[index * 2], after: references[index * 2 + 1]!, createdAt: entry.createdAt,
     }));
@@ -176,7 +178,7 @@ export async function applyTreeHistory(userId: string, raw: z.input<typeof histo
   const input = historyApplyInput.parse(raw);
   const operation = input.mode === "undo" ? "undo_change" : "restore_revision";
   const requestHash = createHash("sha256").update(JSON.stringify({ operation, revision: input.revision })).digest("hex");
-  return db.transaction(async tx => {
+  return collaborativeWrite(input.treeId, userId, () => db.transaction(async tx => {
     const tree = await ownedTree(userId, input.treeId, tx);
     const [receipt] = await tx.select().from(treeChange).where(and(eq(treeChange.treeId, input.treeId), eq(treeChange.requestId, input.requestId))).limit(1);
     if (receipt) {
@@ -188,13 +190,14 @@ export async function applyTreeHistory(userId: string, raw: z.input<typeof histo
     const current = state({ title: tree.title, document: tree.data });
     const proposed = proposedState(entry, current, input.mode);
     const revision = tree.revision + 1;
+    assertUnlockedChanges(input.treeId, userId, current.document, proposed.document);
     const changed = await tx.update(genealogyTree).set({ title: proposed.title, data: proposed.document, revision })
-      .where(and(eq(genealogyTree.id, input.treeId), eq(genealogyTree.ownerUserId, userId), eq(genealogyTree.revision, input.expectedRevision))).returning({ id: genealogyTree.id });
+      .where(and(eq(genealogyTree.id, input.treeId), eq(genealogyTree.revision, input.expectedRevision))).returning({ id: genealogyTree.id });
     if (!changed.length) throw new TRPCError({ code: "CONFLICT", message: "The tree changed. Review the changes again." });
     await syncNormalizedTree(tx, input.treeId, proposed.document, current.document);
     await recordTreeHistory(tx, { treeId: input.treeId, revision, userId, operation, before: current, after: proposed, actor, targetRevision: input.revision });
     const result = { treeId: input.treeId, revision };
     await tx.insert(treeChange).values({ treeId: input.treeId, requestId: input.requestId, userId, requestHash, revision, operation, result });
     return result;
-  });
+  }));
 }

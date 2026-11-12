@@ -1,6 +1,7 @@
 import type { Data } from "../types/data";
 import type { ImportChoiceResponse, LayoutOptions, LayoutResponse, LayoutTreeDto } from "../layout/layout-protocol";
 import { getInitialMainId } from "../utils/import-layout";
+import { collaborationLayoutData } from '../layout/collaboration-data';
 
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || "http://localhost:3000";
 const layoutUrl = (import.meta.env.VITE_LAYOUT_WS_URL as string | undefined) || (() => {
@@ -11,6 +12,7 @@ const layoutUrl = (import.meta.env.VITE_LAYOUT_WS_URL as string | undefined) || 
 })();
 
 type LayoutInput = {
+  reuse?: boolean;
   data?: Data;
   gedcomFile?: File;
   importLimits?: { people: number; partners: number; connections: number };
@@ -71,9 +73,10 @@ export function calculateLayoutRemotely(input: LayoutInput): Promise<LayoutRespo
           socket.send(JSON.stringify({ type: "gedcom", requestId, options: input.options, importLimits: input.importLimits }));
           socket.send(await input.gedcomFile.arrayBuffer());
         } else if (input.data) {
-          socket.send(JSON.stringify({ type: "layout", requestId, data: withoutLayoutMedia(input.data),
-            ...(input.previous ? { previous: { data: withoutLayoutMedia(input.previous.data), tree: input.previous.tree } } : {}),
-            options: input.options }));
+          const layoutData = input.reuse ? collaborationLayoutData : withoutLayoutMedia;
+          socket.send(JSON.stringify({ type: "layout", requestId, data: layoutData(input.data),
+            ...(input.previous ? { previous: { data: layoutData(input.previous.data), tree: input.previous.tree } } : {}),
+            options: input.options, reuse: input.reuse === true }));
         } else throw new Error("No family data was provided");
       } catch (error) {
         finish(error instanceof Error ? error : new Error("Could not send the family data"));

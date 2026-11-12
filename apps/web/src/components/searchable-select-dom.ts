@@ -6,7 +6,7 @@ export type SearchableSelectController = {
   destroy: () => void;
 };
 
-export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLElement): SearchableSelectController {
+export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLElement, { searchable = true }: { searchable?: boolean } = {}): SearchableSelectController {
   const listId = `searchable-select-list-${++nextListId}`;
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -39,7 +39,10 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
   list.id = listId;
   list.className = "searchable-select-list";
   list.setAttribute("role", "listbox");
-  popup.append(search, list);
+  if (searchable) popup.append(search);
+  else list.tabIndex = -1;
+  popup.append(list);
+  const keyboardTarget = searchable ? search : list;
   document.body.append(popup);
 
   const label = select.getAttribute("aria-label")
@@ -57,7 +60,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
   let open = false;
 
   function renderOptions() {
-    const query = search.value.trim().toLocaleLowerCase();
+    const query = searchable ? search.value.trim().toLocaleLowerCase() : "";
     visibleOptions = Array.from(select.options).filter(option => !option.disabled && option.text.toLocaleLowerCase().includes(query));
     activeIndex = Math.max(0, visibleOptions.findIndex(option => option.value === select.value));
     list.replaceChildren();
@@ -66,7 +69,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
       empty.className = "searchable-select-empty";
       empty.textContent = "No matching options";
       list.append(empty);
-      search.removeAttribute("aria-activedescendant");
+      keyboardTarget.removeAttribute("aria-activedescendant");
       return;
     }
     visibleOptions.forEach((option, index) => {
@@ -88,7 +91,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
     activeIndex = (index + visibleOptions.length) % visibleOptions.length;
     Array.from(list.children).forEach((item, itemIndex) => item.classList.toggle("is-active", itemIndex === activeIndex));
     const item = list.children[activeIndex] as HTMLElement;
-    search.setAttribute("aria-activedescendant", item.id);
+    keyboardTarget.setAttribute("aria-activedescendant", item.id);
     if (scroll) item.scrollIntoView({ block: "nearest" });
   }
 
@@ -130,7 +133,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
     document.addEventListener("pointerdown", onOutsidePointerDown);
     document.addEventListener("scroll", positionPopup, true);
     window.addEventListener("resize", positionPopup);
-    search.focus();
+    keyboardTarget.focus();
   }
 
   function onTriggerClick() {
@@ -164,7 +167,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
     else if (event.key === "ArrowUp") { event.preventDefault(); setActive(activeIndex - 1, true); }
     else if (event.key === "Home") { event.preventDefault(); setActive(0, true); }
     else if (event.key === "End") { event.preventDefault(); setActive(visibleOptions.length - 1, true); }
-    else if (event.key === "Enter" && visibleOptions[activeIndex]) { event.preventDefault(); choose(visibleOptions[activeIndex]); }
+    else if ((event.key === "Enter" || (!searchable && event.key === " ")) && visibleOptions[activeIndex]) { event.preventDefault(); choose(visibleOptions[activeIndex]); }
     else if (event.key === "Tab") close();
   }
 
@@ -180,7 +183,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
   trigger.addEventListener("click", onTriggerClick);
   trigger.addEventListener("keydown", onTriggerKeyDown);
   search.addEventListener("input", renderOptions);
-  search.addEventListener("keydown", onSearchKeyDown);
+  keyboardTarget.addEventListener("keydown", onSearchKeyDown);
   select.addEventListener("change", sync);
   sync();
 
@@ -191,7 +194,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
       trigger.removeEventListener("click", onTriggerClick);
       trigger.removeEventListener("keydown", onTriggerKeyDown);
       search.removeEventListener("input", renderOptions);
-      search.removeEventListener("keydown", onSearchKeyDown);
+      keyboardTarget.removeEventListener("keydown", onSearchKeyDown);
       select.removeEventListener("change", sync);
       select.classList.remove("searchable-select-native");
       select.removeAttribute("aria-hidden");

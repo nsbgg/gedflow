@@ -2,7 +2,7 @@
 
 Verbindliche Produktliste nach Nutzerprioritäten. Diese Roadmap liegt im aktiven
 Git-Repository. Sie ersetzt für die weitere Umsetzung die ältere Planung im
-übergeordneten Dokumentationsordner. Stand: 05.11.2026.
+übergeordneten Dokumentationsordner. Stand: 10.11.2026.
 
 Status: **Offen**, **Teilweise umgesetzt**, **Umgesetzt**.
 Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig ist.
@@ -39,7 +39,11 @@ Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig i
   Passwort-Reset und bestätigte E-Mail-Änderungen. Siehe [E-Mail-Einrichtung](email.md).
 - **Punkt 9 – Umgesetzt:** Profil, Passwort/2FA/Passkeys, Kontoexport und bestätigte
   Kontolöschung. Siehe [Kontodaten](account-data.md).
-- Nächster Funktionsblock: Teilen und Zusammenarbeit (Punkt 10).
+- **Punkt 10 – Umgesetzt:** private Einladungslinks, Eigentümer/Bearbeiter/Betrachter,
+  Widerruf, gemeinsame History und serverseitiger Schutz lebender Personen.
+  Siehe [Freigaben](tree-sharing.md). Weitere offene Blöcke: Punkte 1, 2, 4 und 12.
+  Live-Änderungen, Personensperren mit Präsenz-Avataren und Rechte-Popup sowie
+  gemeinsame Layout-Ergebnisse sind für eine API-Instanz umgesetzt.
 
 ## Produktumfang
 
@@ -139,11 +143,18 @@ nach Passwortprüfung und Eingabe von DELETE. Sitzungen und MCP-Verbindungen wer
 widerrufen; andere Konten und lokale Gastdaten bleiben erhalten. Das Kontoarchiv
 ist kein Einzelbaum-Importformat. Siehe [Kontodaten](account-data.md).
 
-### 10. Teilen und Zusammenarbeit — Offen
+### 10. Teilen und Zusammenarbeit — Umgesetzt
 
 Einladungen, Rollen, Widerruf, gemeinsamen Änderungsverlauf und Schutz lebender
 Personen ermöglichen. Bestehende Tree-History als Grundlage verwenden;
 gleichzeitige Änderungen und Konflikte ausdrücklich berücksichtigen.
+Eigentümer erstellen sieben Tage gültige, einmalige Einladungslinks für eine
+verifizierte E-Mail-Adresse. Bearbeiter haben vollständigen Zugriff samt History;
+Betrachter sehen nur verstorbene Personen ohne private Zusatzdaten. Rollenwechsel,
+Einladungswiderruf und Zugriffsende werden serverseitig beim nächsten Aufruf geprüft.
+Gleichzeitige Änderungen werden über erwartete Revisionen abgesichert. Links werden
+manuell geteilt; Echtzeit-Präsenz und automatisches Zusammenführen bleiben spätere
+Erweiterungen. Siehe [Freigaben](tree-sharing.md).
 
 ### 11. Verstorbene Personen dezenter anzeigen — Umgesetzt
 

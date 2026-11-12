@@ -1,3 +1,4 @@
+import { PasswordInput } from './password-input';
 import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck, LockKeyhole, Plus, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -102,8 +103,8 @@ export function AccountSecurity({ userId, twoFactorEnabled, onUpdate }: {
   const securityForm = (mode && <form id={mode === 'password' ? 'security-password-form' : 'security-two-factor-form'} className="account-security-form account-page-auth-form" onSubmit={event => void submit(event)} aria-busy={busy}>
       <h3>{mode === 'password' ? 'Change your password' : mode === 'disable' ? 'Disable two-factor authentication' : mode === 'recovery' ? 'Replace recovery codes' : 'Set up your authenticator'}</h3>
       <fieldset className="account-access-fields" disabled={busy}>
-        {!enrollment && <label className="account-auth-field">Current password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>}
-        {mode === 'password' && <><label className="account-auth-field">New password<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={e => setNewPassword(e.target.value)} required /><small>At least 8 characters.</small></label><label className="account-auth-field">Confirm new password<input type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} minLength={8} maxLength={128} required /></label></>}
+        {!enrollment && <label className="account-auth-field">Current password<PasswordInput autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>}
+        {mode === 'password' && <><label className="account-auth-field">New password<PasswordInput autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={e => setNewPassword(e.target.value)} required /><small>At least 8 characters.</small></label><label className="account-auth-field">Confirm new password<PasswordInput autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} minLength={8} maxLength={128} required /></label></>}
         {enrollment && <>
           <p>Scan this QR code with your authenticator app, then enter its six-digit code. Two-factor authentication stays off until you verify it.</p>
           {enrollment.qr && <img className="account-security-qr" src={enrollment.qr} width="200" height="200" alt="QR code for setting up your GedFlow authenticator" />}

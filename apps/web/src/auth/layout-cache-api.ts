@@ -123,6 +123,7 @@ export async function loadCachedLayout(key: Awaited<ReturnType<typeof createLayo
   } catch (storageError) {
     console.warn("Local layout cache is unavailable", storageError);
   }
+  if (!key.treeKey.startsWith("account:")) return null;
   try {
     const response = await fetch(`${serverUrl}/trpc/layoutCache.load?input=${encodeURIComponent(JSON.stringify(key))}`, { credentials: "include" });
     if (!response.ok) throw new Error(`Layout cache load failed (HTTP ${response.status})`);
@@ -143,7 +144,7 @@ export async function saveCachedLayout(key: Awaited<ReturnType<typeof createLayo
   memoryLayouts.set(getLocalCacheKey(key), { layout, lastActivity: Date.now() });
   try { await writeLocalLayout(key, layout); }
   catch (storageError) { console.warn("Local layout cache is unavailable", storageError); }
-  if (options.backend === false) return;
+  if (options.backend === false || !key.treeKey.startsWith("account:")) return;
   try {
     const response = await fetch(`${serverUrl}/trpc/layoutCache.save`, {
       method: "POST", credentials: "include", headers: { "content-type": "application/json" },

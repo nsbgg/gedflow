@@ -2596,6 +2596,10 @@ html,
   box-shadow: 0 14px 35px rgba(0, 0, 0, 0.4);
   color: #f4f7f2;
 }
+.searchable-select-popup:not(:has(.searchable-select-search)) {
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+}
 .searchable-select-popup[hidden] { display: none; }
 .searchable-select-search {
   width: 100%;

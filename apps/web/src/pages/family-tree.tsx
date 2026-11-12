@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/password-input';
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent, type MouseEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -8,6 +9,9 @@ import { authClient } from "../auth/client";
 import { calculateLayoutRemotely } from "../auth/layout-socket";
 import { createLayoutCacheKey, loadCachedLayout, saveCachedLayout, getLayoutCacheDataInput, stableSerializeLayoutInput } from "../auth/layout-cache-api";
 import { AccountAvatar } from "../components/account-avatar";
+import { useCollaboration } from '../auth/collaboration';
+import { CollaborationPresence } from '../components/collaboration-presence';
+import { knownTreeRevision } from '../auth/tree-api';
 import { GedFlowToast, type ToastKind } from "../components/gedflow-toast";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { CreatePersonDialog } from "../components/create-person-dialog";
@@ -79,7 +83,7 @@ function normalizeImportedHistory(value: unknown, fallbackTitle: string): TreeHi
     };
     const createdAt = entry.createdAt instanceof Date ? entry.createdAt.toISOString() : String(entry.createdAt || "");
     if (!Number.isFinite(Date.parse(createdAt))) throw new Error("The GedFlow version history contains an invalid date.");
-    const source = entry.source === "mcp" || entry.source === "baseline" ? entry.source : "web";
+    const source = entry.source === "mcp" || entry.source === "baseline" || entry.source === "import" ? entry.source : "web";
     const targetRevision = entry.targetRevision === null || entry.targetRevision === undefined ? null : Number(entry.targetRevision);
     return {
       revision, actorName: typeof entry.actorName === "string" ? entry.actorName : "Imported",
@@ -393,10 +397,11 @@ function LocationPicker({ text, value, onTextChange, onChange }: { text: string;
   </div>;
 }
 
-function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange }: {
+function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, readOnly = false }: {
   personDraft: PersonDraft;
   setPersonDraft: Dispatch<SetStateAction<PersonDraft>>;
   onImageBusyChange?: (busy: boolean) => void;
+  readOnly?: boolean;
 }) {
   const deathDetailsId = useId();
   const [imageError, setImageError] = useState("");
@@ -443,11 +448,11 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange }:
               <legend>Person</legend>
             <label>
               Name
-              <input maxLength={300} required value={personDraft.name} onChange={(event) => setPersonDraft({ ...personDraft, name: event.target.value })} />
+              <input readOnly={readOnly} maxLength={300} required value={personDraft.name} onChange={(event) => setPersonDraft({ ...personDraft, name: event.target.value })} />
             </label>
             <label>
               Gender
-              <SearchableSelect aria-label="Gender" value={personDraft.gender} onChange={(event) => setPersonDraft({ ...personDraft, gender: event.target.value as PersonDraft["gender"] })}>
+              <SearchableSelect disabled={readOnly} aria-label="Gender" value={personDraft.gender} onChange={(event) => setPersonDraft({ ...personDraft, gender: event.target.value as PersonDraft["gender"] })}>
                 {genderValues.map(value => <option key={value} value={value}>{genderLabels[value]}</option>)}
               </SearchableSelect>
             </label>
@@ -456,43 +461,43 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange }:
               <legend>Birth</legend>
             <label>
               Birth date
-                  <input value={personDraft.birthday} onChange={(event) => setPersonDraft({ ...personDraft, birthday: event.target.value })} placeholder={`e.g. ${getBirthDateExample()}`} />
+                  <input readOnly={readOnly} value={personDraft.birthday} onChange={(event) => setPersonDraft({ ...personDraft, birthday: event.target.value })} placeholder={`e.g. ${getBirthDateExample()}`} />
             </label>
             <label>
               Birth place
-              <LocationPicker text={personDraft.birthPlace} value={personDraft.birthLocation} onTextChange={(birthPlace) => setPersonDraft((draft) => draft && ({ ...draft, birthPlace }))} onChange={(birthLocation) => setPersonDraft((draft) => draft && ({ ...draft, birthLocation }))} />
+              {readOnly ? <div className="location-picker"><div className="location-input-row"><input readOnly value={personDraft.birthPlace} aria-label="Birth place" /></div></div> : <LocationPicker text={personDraft.birthPlace} value={personDraft.birthLocation} onTextChange={(birthPlace) => setPersonDraft((draft) => draft && ({ ...draft, birthPlace }))} onChange={(birthLocation) => setPersonDraft((draft) => draft && ({ ...draft, birthLocation }))} />}
             </label>
             </fieldset>
             <fieldset className="person-details-group">
               <legend className="person-death-legend">
                 <label className="person-death-toggle">
                   <span>Death</span>
-                  <input type="checkbox" role="switch" aria-label="Deceased" aria-controls={deathDetailsId} aria-expanded={personDraft.deceased} checked={Boolean(personDraft.deceased)} onChange={(event) => setPersonDraft({ ...personDraft, deceased: event.target.checked })} />
+                  <input disabled={readOnly} type="checkbox" role="switch" aria-label="Deceased" aria-controls={deathDetailsId} aria-expanded={personDraft.deceased} checked={Boolean(personDraft.deceased)} onChange={(event) => setPersonDraft({ ...personDraft, deceased: event.target.checked })} />
                   <span className="person-death-switch" aria-hidden="true" />
                 </label>
               </legend>
             {personDraft.deceased && <div id={deathDetailsId} className="person-death-fields">
             <label>
               Death date
-                  <input value={personDraft.deathDate} onChange={(event) => setPersonDraft({ ...personDraft, deathDate: event.target.value })} placeholder="dd.mm.yyyy (optional)" />
+                  <input readOnly={readOnly} value={personDraft.deathDate} onChange={(event) => setPersonDraft({ ...personDraft, deathDate: event.target.value })} placeholder="dd.mm.yyyy (optional)" />
             </label>
             <label>
               Death place
-              <LocationPicker text={personDraft.deathPlace} value={personDraft.deathLocation} onTextChange={(deathPlace) => setPersonDraft((draft) => draft && ({ ...draft, deathPlace }))} onChange={(deathLocation) => setPersonDraft((draft) => draft && ({ ...draft, deathLocation }))} />
+              {readOnly ? <div className="location-picker"><div className="location-input-row"><input readOnly value={personDraft.deathPlace} aria-label="Death place" /></div></div> : <LocationPicker text={personDraft.deathPlace} value={personDraft.deathLocation} onTextChange={(deathPlace) => setPersonDraft((draft) => draft && ({ ...draft, deathPlace }))} onChange={(deathLocation) => setPersonDraft((draft) => draft && ({ ...draft, deathLocation }))} />}
             </label>
             </div>}
             </fieldset>
             <fieldset className="person-details-group">
               <legend>Notes</legend>
-              <textarea aria-label="Notes" value={personDraft.notes} onChange={(event) => setPersonDraft({ ...personDraft, notes: event.target.value })} rows={3} placeholder="Add notes about this person…" />
+              <textarea readOnly={readOnly} aria-label="Notes" value={personDraft.notes} onChange={(event) => setPersonDraft({ ...personDraft, notes: event.target.value })} rows={3} placeholder={readOnly ? undefined : "Add notes about this person…"} />
             </fieldset>
             <fieldset className="person-details-group person-images-editor">
               <legend>Images <span className="person-details-count">{personDraft.images.length}</span></legend>
-              <label className="image-upload-dropzone">
+              {!readOnly && <label className="image-upload-dropzone">
                 <input type="file" accept="image/*" multiple onChange={(event) => { void selectPersonImages(event.target.files || undefined); event.currentTarget.value = ""; }} />
                 <span className="image-upload-icon" aria-hidden="true">＋</span>
                 <span><strong>Add images</strong><small>Choose one or more files</small></span>
-              </label>
+              </label>}
               {personDraft.images.length > 0 && (
                 <div className="person-image-grid" aria-label="Saved person images">
                   {personDraft.images.map((image) => (
@@ -500,11 +505,11 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange }:
                       <label className="person-image-choice">
                         <img src={image.src} alt={image.name} />
                         <span className="person-image-primary">
-                          <input type="radio" name={`primary-person-image-${deathDetailsId}`} checked={personDraft.primaryImageId === image.id} onChange={() => setPrimaryImage(image.id)} />
+                          <input disabled={readOnly} type="radio" name={`primary-person-image-${deathDetailsId}`} checked={personDraft.primaryImageId === image.id} onChange={() => setPrimaryImage(image.id)} />
                           <span>Card image</span>
                         </span>
                       </label>
-                      <button type="button" className="person-image-remove" onClick={() => removePersonImage(image.id)} aria-label={`Remove ${image.name}`}>×</button>
+                      {!readOnly && <button type="button" className="person-image-remove" onClick={() => removePersonImage(image.id)} aria-label={`Remove ${image.name}`}>×</button>}
                     </div>
                   ))}
                 </div>
@@ -578,6 +583,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [exportHistoryError, setExportHistoryError] = useState(false);
   const [accountTreeId, setAccountTreeId] = useState<string | null>(() => typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id"));
   const [activeTreeStorage, setActiveTreeStorage] = useState<"guest" | "account" | null>(() => typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id") ? "account" : null);
+  const [accountTreeReadOnly, setAccountTreeReadOnly] = useState(false);
+  const [collaborationRole, setCollaborationRole] = useState('');
+  const readOnlyTree = activeTreeStorage === 'account' && accountTreeReadOnly;
   const session = authClient.useSession();
 
   useEffect(() => {
@@ -593,6 +601,24 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [accountMode, setAccountMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [accountMessage, setAccountMessage] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const accountPopupRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!accountOpen) return;
+    const trigger = document.querySelector<HTMLButtonElement>('.account-trigger[aria-controls="account-popup"]');
+    accountPopupRef.current?.querySelector<HTMLInputElement>('input')?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountPopupRef.current?.contains(event.target) && !trigger?.contains(event.target)) setAccountOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); flushSync(() => setAccountOpen(false)); trigger?.focus(); }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountOpen]);
   const [graphUpdating, setGraphUpdating] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("view");
@@ -622,6 +648,37 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const activeLayoutAbortRef = useRef<AbortController | null>(null);
   const pendingLayoutDataRef = useRef<Data | null>(null);
   const lastLayoutResponseRef = useRef<LayoutResponse | null>(null);
+  const bypassSharedLayoutRef = useRef(false);
+  const remoteSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const editAllowedRef = useRef(true);
+  const liveTreeId = activeTreeStorage === 'account' ? accountTreeId : null;
+  const collaboration = useCollaboration(liveTreeId, session.data?.user.id, selectedPersonId, readOnlyTree,
+    () => personSaveQueueRef.current,
+    async (revision, role) => {
+      const roleChanged = collaborationRole !== role;
+      setCollaborationRole(role);
+      if (!liveTreeId || (!roleChanged && knownTreeRevision(liveTreeId) === revision)) return;
+      remoteSyncQueueRef.current = remoteSyncQueueRef.current.catch(() => {}).then(async () => {
+        await personSaveQueueRef.current;
+        if (!roleChanged && knownTreeRevision(liveTreeId) === revision) return;
+        const tree = await getAccountTree(liveTreeId);
+        if (!tree) throw new Error('Access to this tree was removed.');
+        const next = parseGedflowJson(tree.data);
+        setAccountTreeReadOnly(tree.role === 'viewer');
+        if (tree.role === 'viewer') { setHistoryOpen(false); setIncludeExportHistory(false); setExportHistoryArchive(null); }
+        setHistoryVersion(value => value + 1);
+        if (selectedPersonIdRef.current && !next.some(person => person.id === selectedPersonIdRef.current)) setSelectedPersonId(null);
+        if (!next.length) { displayEmptyTree(); return; }
+        dataRef.current = next;
+        if (getTopologySignature(next) === renderedTopologySignatureRef.current && applyDataWithoutRelayout(next)) return;
+        await requestAndRenderLayout(next, next.some(person => person.id === mainId) ? mainId : getInitialMainId(next));
+      });
+      try { await remoteSyncQueueRef.current; } catch { showToast('warning', 'Live changes could not be loaded. Reload this tree before editing.'); }
+    },
+    () => { setAccountTreeReadOnly(true); setSelectedPersonId(null); displayEmptyTree(); showToast('warning', 'Your session or access to this tree ended. Sign in again to continue.'); });
+  editAllowedRef.current = collaboration.canEditSelected;
+  const selectedEditStatus = collaboration.presence.find(item => item.personId === selectedPersonId && item.userId !== session.data?.user.id);
+  const readOnlyDraftKey = collaboration.canEditSelected ? '' : JSON.stringify(data.find(person => person.id === selectedPersonId));
 
   const exportSizeSummary = useMemo(() => {
     if (!gedflowExportOpen) return null;
@@ -652,6 +709,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   async function loadExportHistory() {
+    if (readOnlyTree) return;
     if (exportHistoryLoading || exportHistoryArchive) return;
     setExportHistoryLoading(true);
     setExportHistoryError(false);
@@ -691,12 +749,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!data.length || !mainId) return;
     startGraphUpdate(false);
     await waitForGraphPaint();
+    bypassSharedLayoutRef.current = true;
     try {
       await requestAndRenderLayout(data, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit");
     } catch (layoutError) {
       console.error("Forced layout refresh failed", layoutError);
       showToast("error", "The layout could not be refreshed");
-    } finally { finishGraphUpdate(); }
+    } finally { bypassSharedLayoutRef.current = false; finishGraphUpdate(); }
   }
 
   useEffect(() => {
@@ -761,6 +820,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   async function persistTree(nextData: Data, nextMainId: string, title?: string, createNewAccountTree = false, operation = "update_tree"): Promise<{ storage: "account" | "guest"; treeId?: string }> {
+    if (readOnlyTree && !createNewAccountTree) throw new Error('This shared tree is read-only.');
     if (session.data?.user && (createNewAccountTree || activeTreeStorage !== "guest")) {
       if (accountTreeId && !createNewAccountTree) {
         const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" || operation === "create_person" || operation === "delete_person" ? operation : "update_tree");
@@ -903,6 +963,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             const normalizedData = parseGedflowJson(accountTree.data);
             if (cancelled) return;
             setData(normalizedData);
+            setAccountTreeReadOnly(accountTree.role === 'viewer');
+            setCollaborationRole(accountTree.role || 'owner');
+            if (accountTree.role === 'viewer') setIncludeExportHistory(false);
+            setHistoryOpen(false);
             setMainId(getInitialMainId(normalizedData));
             setActiveTreeStorage("account");
             setGuestDataSaved(false);
@@ -1065,9 +1129,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     };
     lastQueuedDraftRef.current = JSON.stringify(draft);
     setPersonDraft(draft);
-  }, [selectedPersonId]);
+  }, [selectedPersonId, readOnlyDraftKey]);
 
   function queuePersonSave(draft: PersonDraft) {
+    if (!editAllowedRef.current) return;
     const signature = JSON.stringify(draft);
     if (signature === lastQueuedDraftRef.current) return;
     lastQueuedDraftRef.current = signature;
@@ -1078,6 +1143,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   function flushPersonDraft() {
+    if (readOnlyTree || !editAllowedRef.current) return;
     if (personSaveTimerRef.current !== null) {
       window.clearTimeout(personSaveTimerRef.current);
       personSaveTimerRef.current = null;
@@ -1184,12 +1250,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     try {
       result = await calculateLayoutRemotely({
         data: gedcomFile ? undefined : nextData,
+        reuse: Boolean(liveTreeId) && !bypassSharedLayoutRef.current,
         gedcomFile,
         importLimits: onImportChoiceRequired ? IMPORT_LAYOUT_LIMITS : undefined,
         previous: redrawBefore && nextShowAll && existingTree?.show_all_people && existingTree.graph_links
           ? { data: redrawBefore, tree: serializeLayoutTree(existingTree, existingTree.graph_links, redrawBefore) }
           : undefined,
-        options: {...options,...(crossingLimit===undefined?{}:{max_crossings:crossingLimit})},
+        options: {...options,...(crossingLimit===undefined || liveTreeId ? {} : {max_crossings:crossingLimit})},
         signal: abortController.signal,
       });
     } catch (layoutError) {
@@ -1305,6 +1372,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       ? { w: 164, h: 54, img_w: 44, img_h: 44, img_x: 5, img_y: 0, text_x: 56, text_y: 12 }
       : { h: 70 });
     card.setOnCardClick((event: Event, treePerson: TreeDatum) => {
+      if ((event.target as Element | null)?.closest('.collaboration-card-presence')) return;
       if (treePerson.data.to_add) return;
       flushPersonDraftRef.current();
       const nextSelectedPersonId = treePerson.data.id === selectedPersonIdRef.current ? null : treePerson.data.id;
@@ -1641,6 +1709,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   async function savePerson(personId: string, draft: PersonDraft) {
+    if (!editAllowedRef.current) return;
+    const originalPerson = dataRef.current.find(person => person.id === personId);
     if ((!session.data?.user || activeTreeStorage === "guest") && !guestDataSaved) {
       await saveGuestTree(dataRef.current, mainId);
     }
@@ -1650,6 +1720,24 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     try {
       await persistTree(updatedData, mainId, undefined, false, "update_person");
     } catch (saveError: unknown) {
+      // Different collaborators may save different people in the same revision.
+      // Retry only if this person's stored record is still exactly our baseline.
+      if (accountTreeId && originalPerson && saveError instanceof Error && /changed/i.test(saveError.message)) {
+        try {
+          const latest = await getAccountTree(accountTreeId);
+          if (!latest || latest.role === 'viewer') throw saveError;
+          const fresh = parseGedflowJson(latest.data);
+          const currentPerson = fresh.find(person => person.id === personId);
+          const record = (person: Datum) => JSON.stringify(createGedflowJson([person]).people[0]);
+          if (!currentPerson || record(currentPerson) !== record(originalPerson)) throw saveError;
+          const merged = normalizeChartData(fresh.map(person => person.id === personId ? applyPersonDraft(person, draft) : person));
+          await persistTree(merged, mainId, undefined, false, 'update_person');
+          dataRef.current = merged;
+          if (getTopologySignature(merged) === renderedTopologySignatureRef.current) applyDataWithoutRelayout(merged);
+          else await requestAndRenderLayout(merged, mainId);
+          return;
+        } catch { /* Preserve the local draft and report the conflict below. */ }
+      }
       console.error("Person changes could not be saved", saveError);
       showToast("warning", "Changes are visible, but could not be saved.");
     }
@@ -2109,7 +2197,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     setExportBusy(true);
     try {
       const tree = chartRef.current?.store.getTree();
-      const archive = includeExportHistory
+      const archive = includeExportHistory && !readOnlyTree
         ? exportHistoryArchive || await exportTreeHistoryArchive(activeTreeStorage === "account" && accountTreeId ? accountTreeId : "guest:current")
         : undefined;
       const blob = new Blob([JSON.stringify(createGedflowJson(data, {
@@ -2184,17 +2272,25 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
 
   return (
     <main className={`family-tree-page${showLayoutDebug ? " layout-debug-enabled" : ""}`}>
-      <div ref={chartContainerRef} id="FamilyChart" className={`f3${graphUpdating ? " graph-updating" : ""}${showCardEvents ? " show-card-events" : ""}${dimDeceasedPeople ? " dim-deceased-people" : ""}`} />
+      <div ref={chartContainerRef} id="FamilyChart" className={`f3${graphUpdating ? " graph-updating" : ""}${showCardEvents ? " show-card-events" : ""}${dimDeceasedPeople ? " dim-deceased-people" : ""}`} onClick={event => {
+        // D3 suppresses clicks following a pan; card and toolbar clicks keep
+        // their own selection behavior.
+        if (event.defaultPrevented || !selectedPersonIdRef.current || (event.target as Element).closest('.card, .card_cont, button, a, input, select, textarea, [role="button"]')) return;
+        flushPersonDraftRef.current();
+        selectedPersonIdRef.current = null;
+        setSelectedPersonId(null);
+        chartRef.current?.setSelectedPersonId(null);
+      }} />
       {graphUpdating && <div className={`graph-loading${graphLoaderFading ? " graph-loading-fading" : ""}`} role="status" aria-label="Updating family graph" aria-live="polite"><span key={graphAnimationId} className="graph-loading-compositor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: loadingAnimationSvg }} /></div>}
       {toast && <GedFlowToast kind={toast.kind} message={toast.message} />}
       <div className={`account-launcher add-person-launcher${selectedPersonId ? " editor-open" : ""}`}>
-        <button type="button" className="account-trigger add-person-trigger" aria-label="Add person" aria-haspopup="dialog" aria-expanded={createPersonOpen} onClick={openCreatePerson} disabled={loading || graphUpdating || session.isPending}>
+        <button type="button" className="account-trigger add-person-trigger" aria-label="Add person" aria-haspopup="dialog" aria-expanded={createPersonOpen} onClick={openCreatePerson} disabled={loading || graphUpdating || session.isPending || readOnlyTree}>
           <svg className="account-trigger-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           <span className="add-person-tooltip" aria-hidden="true">Add person</span>
         </button>
       </div>
       {createPersonOpen && <CreatePersonDialog firstPerson={data.length === 0} selectedPerson={creationContext} onCreate={addPerson} onCancel={() => setCreatePersonOpen(false)} renderFields={(draft, setDraft, onImageBusyChange) => <PersonDetailsFields personDraft={draft} setPersonDraft={setDraft} onImageBusyChange={onImageBusyChange} />} />}
-      {!loading && data.length === 0 && <section className="tree-empty-state" aria-label="Empty family tree"><h2>Start your family tree</h2><p>Add your first person or import a family tree.</p><button type="button" onClick={openCreatePerson} disabled={graphUpdating}>Add person</button></section>}
+      {!loading && data.length === 0 && <section className="tree-empty-state" aria-label="Empty family tree"><h2>{readOnlyTree ? 'No deceased people to display' : 'Start your family tree'}</h2><p>{readOnlyTree ? 'Living people and people with unknown status are hidden in this shared view.' : 'Add your first person or import a family tree.'}</p>{!readOnlyTree && <button type="button" onClick={openCreatePerson} disabled={graphUpdating}>Add person</button>}</section>}
       {importDestinationFile && <ImportDestinationDialog fileName={importDestinationFile.name}
         onCancel={() => setImportDestinationFile(null)} onChoose={mode => {
           const file = importDestinationFile;
@@ -2246,10 +2342,14 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           }}>
             {session.data?.user ? <AccountAvatar className="account-trigger-avatar" user={session.data.user} size={32} alt="" /> : <svg className="account-trigger-icon account-trigger-user-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M4.5 20c.9-3.2 3.4-5 7.5-5s6.6 1.8 7.5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>}
           </button>
-          {accountOpen && <section id="account-popup" className="account-popup" aria-label="Account">
-            <div className="account-panel-heading">
-              <span>{session.data?.user ? "Your account" : "Welcome to GedFlow"}</span>
-              <button type="button" className="account-popup-close" onClick={() => setAccountOpen(false)} aria-label="Close account popup">×</button>
+          {accountOpen && <section ref={accountPopupRef} id="account-popup" className="account-popup" role="dialog" aria-labelledby="account-popup-title">
+            <div className="account-popup-heading">
+              <div className="account-popup-intro">
+                <img className="account-popup-brand" src="/gf_green.svg" alt="" width="24" height="32" />
+                <h2 id="account-popup-title">{session.data?.user ? "Your account" : accountMode === "sign-in" ? "Sign in to GedFlow" : "Create your account"}</h2>
+                {!session.data?.user && <p>{accountMode === "sign-in" ? "Save and share your family trees." : "Keep your family trees together in one place."}</p>}
+              </div>
+              <button type="button" className="account-popup-close" onClick={() => { flushSync(() => setAccountOpen(false)); document.querySelector<HTMLButtonElement>('.account-trigger[aria-controls="account-popup"]')?.focus(); }} aria-label="Close account popup"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
             </div>
             {session.data?.user ? (
               <>
@@ -2258,20 +2358,25 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
                 <button type="button" className="full-width-control control-button" onClick={() => void authClient.signOut()} disabled={accountBusy}>Sign out</button>
               </>
             ) : (
+              <>
               <form className="account-form" onSubmit={(event) => void submitAccount(event)}>
-                {accountMode === "sign-up" && <label className="account-auth-field">Name<input value={accountName} onChange={(event) => setAccountName(event.target.value)} autoComplete="name" /></label>}
-                {accountMode === "sign-up" && <label className="account-auth-field">Username<input value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]+" required /><small>3–30 letters, numbers, periods, or underscores</small></label>}
-                <label className="account-auth-field">{accountMode === "sign-in" ? "Email or username" : "Email"}<input type={accountMode === "sign-in" ? "text" : "email"} value={accountEmail} onChange={(event) => setAccountEmail(event.target.value)} placeholder={accountMode === "sign-in" ? "you@example.com or username" : "you@example.com"} autoComplete={accountMode === "sign-in" ? "username" : "email"} required /></label>
-                <label className="account-auth-field">Password<input type="password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} autoComplete={accountMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />{accountMode === "sign-up" && <small>At least 8 characters</small>}</label>
-                {accountMode === "sign-up" && <label className="account-auth-field">Confirm password<input type="password" value={accountPasswordConfirmation} onChange={(event) => setAccountPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={accountPasswordConfirmation.length > 0 && accountPassword !== accountPasswordConfirmation} /></label>}
-                <button type="submit" className="full-width-control control-button control-button-lime" disabled={accountBusy}>{accountBusy ? "Please wait…" : accountMode === "sign-in" ? "Sign in" : "Create account"}</button>
-                <button type="button" className="account-mode-toggle" onClick={() => { setAccountMode(accountMode === "sign-in" ? "sign-up" : "sign-in"); setAccountPasswordConfirmation(""); setAccountMessage(null); }}>{accountMode === "sign-in" ? "Create an account" : "Already have an account? Sign in"}</button>
-                {accountMode === 'sign-in' && <a href="/reset-password">Forgot password?</a>}
+                {accountMode === "sign-up" && <label className="account-auth-field">Name<input value={accountName} onChange={(event) => setAccountName(event.target.value)} autoComplete="name" placeholder="Your name" /></label>}
+                {accountMode === "sign-up" && <label className="account-auth-field">Username<input value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]+" required /><small>3?30 letters, numbers, periods, or underscores</small></label>}
+                <label className="account-auth-field">{accountMode === "sign-in" ? "Email or username" : "Email"}<input type={accountMode === "sign-in" ? "text" : "email"} value={accountEmail} onChange={(event) => setAccountEmail(event.target.value)} placeholder={accountMode === "sign-in" ? "Email address or username" : "you@example.com"} autoComplete={accountMode === "sign-in" ? "username" : "email"} autoCapitalize="none" spellCheck={false} required /></label>
+                <div className="account-auth-field">
+                  <div className="account-popup-password-heading"><label htmlFor="account-popup-password">Password</label>{accountMode === 'sign-in' && <a href="/reset-password">Forgot password?</a>}</div>
+                  <PasswordInput id="account-popup-password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} autoComplete={accountMode === "sign-in" ? "current-password" : "new-password"} minLength={8} required />
+                  {accountMode === "sign-up" && <small>At least 8 characters</small>}
+                </div>
+                {accountMode === "sign-up" && <label className="account-auth-field">Confirm password<PasswordInput value={accountPasswordConfirmation} onChange={(event) => setAccountPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={accountPasswordConfirmation.length > 0 && accountPassword !== accountPasswordConfirmation} /></label>}
+                <button type="submit" className="account-popup-submit full-width-control control-button control-button-lime" disabled={accountBusy}>{accountBusy ? "Please wait?" : accountMode === "sign-in" ? "Sign in" : "Create account"}</button>
                 {accountMode === 'sign-in' && <PasskeySignIn />}
               </form>
+              <div className="account-popup-footer"><span>{accountMode === "sign-in" ? "New to GedFlow?" : "Already have an account?"}</span><button type="button" className="account-mode-toggle" disabled={accountBusy} onClick={() => { setAccountMode(accountMode === "sign-in" ? "sign-up" : "sign-in"); setAccountPasswordConfirmation(""); setAccountMessage(null); }}>{accountMode === "sign-in" ? "Create an account" : "Sign in"}</button></div>
+              </>
             )}
             {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}
-            {accountMessage?.toLowerCase().includes('verif') && <a href="/account">Manage email verification</a>}
+            {accountMessage?.toLowerCase().includes('verif') && <a className="account-popup-verification" href="/account">Manage email verification</a>}
           </section>}
       </div>
 
@@ -2418,7 +2523,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </section>
 
             <section className="settings-panel" id="settings-panel-history" role="tabpanel" aria-labelledby="settings-tab-history" hidden={settingsTab !== "history"} tabIndex={0}>
-              {settingsTab === "history" && <TreeHistorySummary treeId={activeTreeStorage === "account" ? accountTreeId : "guest:current"} version={historyVersion} disabled={graphUpdating || loading}
+              {settingsTab === "history" && !readOnlyTree && <TreeHistorySummary treeId={activeTreeStorage === "account" ? accountTreeId : "guest:current"} version={historyVersion} disabled={graphUpdating || loading}
                 onOpen={revision => { setHistoryRevision(revision); setHistoryOpen(true); }} />}
             </section>
             {historyOpen && <TreeHistory treeId={activeTreeStorage === "account" && accountTreeId ? accountTreeId : "guest:current"} initialRevision={historyRevision} onClose={() => setHistoryOpen(false)} onApplied={refreshHistoryTree} />}
@@ -2427,17 +2532,20 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         </aside>
       </section>
 
+      {liveTreeId && <CollaborationPresence container={chartContainerRef.current} presence={collaboration.presence} userId={session.data?.user.id} owner={collaborationRole === 'owner'} treeId={liveTreeId} />}
       {selectedPersonId && personDraft && (
-        <aside className="person-editor-panel" aria-label="Edit person">
+        <aside className="person-editor-panel" aria-label={readOnlyTree ? "Person details" : "Edit person"}>
           <section className="person-editor">
             <div className="person-editor-heading">
               <h3>{personDraft.name || "Edit person"}</h3>
               <button type="button" className="editor-close" onClick={() => { flushPersonDraft(); setSelectedPersonId(null); }} aria-label="Close editor">×</button>
             </div>
             <p className="person-editor-id">ID: {selectedPersonId}</p>
+            {readOnlyTree ? <p className="person-view-notice">View only</p> : !collaboration.canEditSelected && <p className="collaboration-lock-status" role="status">{selectedEditStatus ? `${selectedEditStatus.name} is editing this person. You can view their information.` : 'Connecting and reserving this person for editing…'}</p>}
             <PersonEditorTabs active={personEditorTab} onChange={setPersonEditorTab} />
+            <fieldset className="collaboration-edit-fields" disabled={!readOnlyTree && !collaboration.canEditSelected}>
             <section className="person-editor-tab-panel" id="person-editor-panel-details" role="tabpanel" aria-labelledby="person-editor-tab-details" hidden={personEditorTab !== "details"} tabIndex={0} onBlurCapture={() => flushPersonDraft()}>
-            <PersonDetailsFields personDraft={personDraft} setPersonDraft={update => setPersonDraft(current => current ? typeof update === "function" ? update(current) : update : null)} />
+            <PersonDetailsFields readOnly={readOnlyTree} personDraft={personDraft} setPersonDraft={update => { if (!readOnlyTree) setPersonDraft(current => current ? typeof update === "function" ? update(current) : update : null); }} />
             </section>
             <section className="person-editor-tab-panel" id="person-editor-panel-relations" role="tabpanel" aria-labelledby="person-editor-tab-relations" hidden={personEditorTab !== "relations"} tabIndex={0}>
               <div className="relationship-list">
@@ -2450,12 +2558,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
                     {related.length ? <ul className="relationship-items">{related.map(person => <li className="relationship-item" key={person.id}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="12" cy="7" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg>
                       <span>{getDisplayName(person)}</span>
-                      <button type="button" onClick={() => void removeRelationship(kind, person.id)} aria-label={`Remove ${getDisplayName(person)} relationship`} title="Remove relationship">×</button>
+                      {!readOnlyTree && <button type="button" onClick={() => void removeRelationship(kind, person.id)} aria-label={`Remove ${getDisplayName(person)} relationship`} title="Remove relationship">×</button>}
                     </li>)}</ul> : <p className="relationship-empty">No {title.toLowerCase()} added.</p>}
                   </fieldset>;
                 })}
               </div>
-            <fieldset className="person-details-group relationship-create">
+            {!readOnlyTree && <fieldset className="person-details-group relationship-create">
               <legend>Add relationship</legend>
               <div className="relationship-fields">
                 <label>Relationship type
@@ -2482,12 +2590,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <button type="button" className="control-button relationship-add-button" onClick={() => void addRelationship()} disabled={!relationPersonId}>
                 Add relationship
               </button>
-            </fieldset>
+            </fieldset>}
             </section>
-            <div className="person-delete-actions"><button type="button" className="person-delete-button" disabled={graphUpdating || personDeleteBusy} onClick={() => {
+            {!readOnlyTree && <div className="person-delete-actions"><button type="button" className="person-delete-button" disabled={graphUpdating || personDeleteBusy} onClick={() => {
               flushPersonDraft();
               setPersonToDelete({ id: selectedPersonId, name: personDraft.name || "Unnamed person" });
-            }}>Delete person</button></div>
+            }}>Delete person</button></div>}
+            </fieldset>
           </section>
         </aside>
       )}
@@ -2521,7 +2630,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <label className="gedflow-export-option"><input type="checkbox" checked={includeExportLayout} onChange={(event) => setIncludeExportLayout(event.target.checked)} disabled={exportBusy || !chartRef.current?.store.getTree()?.graph_links} />
                 <span className="gedflow-export-switch" aria-hidden="true" /><span><strong>Save positioning</strong><small>{chartRef.current?.store.getTree()?.graph_links ? `Keep the current layout, including connection paths. Adds about ${formatExportBytes(exportSizeSummary?.layout?.bytes || 0)} (+${exportSizeSummary?.layout?.percent || 0}%).` : "Positioning is not available until the tree layout is ready."}{data.length >= 200 ? " Enabled by default for trees with 200 or more people." : ""}</small></span>
               </label>
-              <label className="gedflow-export-option"><input type="checkbox" checked={includeExportHistory} onChange={(event) => { const checked = event.target.checked; setIncludeExportHistory(checked); if (checked) void loadExportHistory(); }} disabled={exportBusy} />
+              <label className="gedflow-export-option"><input type="checkbox" checked={includeExportHistory} onChange={(event) => { const checked = event.target.checked; setIncludeExportHistory(checked); if (checked) void loadExportHistory(); }} disabled={exportBusy || readOnlyTree} />
                 <span className="gedflow-export-switch" aria-hidden="true" /><span><strong>Save version history</strong><small>Include the available revisions and their before/after tree snapshots. {exportHistoryLoading ? "Calculating size…" : exportHistoryError ? "Could not calculate size; try toggling again." : exportSizeSummary?.history ? `Adds about ${formatExportBytes(exportSizeSummary.history.bytes)} (+${exportSizeSummary.history.percent}%).` : "Size is calculated when enabled."}</small></span>
               </label>
             </div>
