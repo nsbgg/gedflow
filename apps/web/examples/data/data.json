@@ -1,0 +1,250 @@
+[
+  {
+    "id": "0",
+    "data": {
+      "first name": "Demo 1",
+      "last name": "Demo 1",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png",
+      "gender": "M"
+    },
+    "rels": {
+      "spouses": [
+        "8c92765f-92d3-4120-90dd-85a28302504c"
+      ],
+      "children": [
+        "ce2fcb9a-6058-4326-b56a-aced35168561",
+        "f626d086-e2d6-4722-b4f3-ca4f15b109ab"
+      ],
+      "parents": [
+        "0c09cfa0-5e7c-4073-8beb-94f6c69ada19",
+        "0fa5c6bc-5b58-40f5-a07e-d787e26d8b56"
+      ]
+    }
+  },
+  {
+    "id": "8c92765f-92d3-4120-90dd-85a28302504c",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 2",
+      "last name": "Demo 2",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "0"
+      ],
+      "children": [
+        "ce2fcb9a-6058-4326-b56a-aced35168561",
+        "f626d086-e2d6-4722-b4f3-ca4f15b109ab"
+      ],
+      "parents": [
+        "d8897e67-db7c-4b72-ae7c-69aae266b140",
+        "9397093b-30bb-420b-966f-62596b58447f"
+      ]
+    }
+  },
+  {
+    "id": "0c09cfa0-5e7c-4073-8beb-94f6c69ada19",
+    "data": {
+      "gender": "M",
+      "first name": "Demo 3",
+      "last name": "Demo 3",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "children": [
+        "0"
+      ],
+      "spouses": [
+        "0fa5c6bc-5b58-40f5-a07e-d787e26d8b56"
+      ]
+    }
+  },
+  {
+    "id": "0fa5c6bc-5b58-40f5-a07e-d787e26d8b56",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 4",
+      "last name": "Demo 4",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "0c09cfa0-5e7c-4073-8beb-94f6c69ada19"
+      ],
+      "children": [
+        "0"
+      ],
+      "parents": [
+        "12a9bddf-855a-4583-a695-c73fa8c0e9b2",
+        "bd56a527-b613-474d-9f38-fcac0aae218b"
+      ]
+    }
+  },
+  {
+    "id": "ce2fcb9a-6058-4326-b56a-aced35168561",
+    "data": {
+      "gender": "M",
+      "first name": "Demo 5",
+      "last name": "Demo 5",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "b4e33c68-20a7-47ba-9dcc-1168a07d5b52"
+      ],
+      "children": [
+        "eabd40c9-4518-4485-af5e-e4bc3ffd27fb",
+        "240a3f71-c921-42d7-8a13-dec5e1acc4fd"
+      ],
+      "parents": [
+        "0",
+        "8c92765f-92d3-4120-90dd-85a28302504c"
+      ]
+    }
+  },
+  {
+    "id": "f626d086-e2d6-4722-b4f3-ca4f15b109ab",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 6",
+      "last name": "Demo 6",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "parents": [
+        "0",
+        "8c92765f-92d3-4120-90dd-85a28302504c"
+      ]
+    }
+  },
+  {
+    "id": "eabd40c9-4518-4485-af5e-e4bc3ffd27fb",
+    "data": {
+      "gender": "M",
+      "first name": "Demo 7",
+      "last name": "Demo 7",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "parents": [
+        "ce2fcb9a-6058-4326-b56a-aced35168561",
+        "b4e33c68-20a7-47ba-9dcc-1168a07d5b52"
+      ]
+    }
+  },
+  {
+    "id": "b4e33c68-20a7-47ba-9dcc-1168a07d5b52",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 8",
+      "last name": "Demo 8",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "ce2fcb9a-6058-4326-b56a-aced35168561"
+      ],
+      "children": [
+        "eabd40c9-4518-4485-af5e-e4bc3ffd27fb",
+        "240a3f71-c921-42d7-8a13-dec5e1acc4fd"
+      ]
+    }
+  },
+  {
+    "id": "240a3f71-c921-42d7-8a13-dec5e1acc4fd",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 9",
+      "last name": "Demo 9",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "parents": [
+        "ce2fcb9a-6058-4326-b56a-aced35168561",
+        "b4e33c68-20a7-47ba-9dcc-1168a07d5b52"
+      ]
+    }
+  },
+  {
+    "id": "12a9bddf-855a-4583-a695-c73fa8c0e9b2",
+    "data": {
+      "gender": "M",
+      "first name": "Demo 10",
+      "last name": "Demo 10",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "children": [
+        "0fa5c6bc-5b58-40f5-a07e-d787e26d8b56"
+      ],
+      "spouses": [
+        "bd56a527-b613-474d-9f38-fcac0aae218b"
+      ]
+    }
+  },
+  {
+    "id": "bd56a527-b613-474d-9f38-fcac0aae218b",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 11",
+      "last name": "Demo 11",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "12a9bddf-855a-4583-a695-c73fa8c0e9b2"
+      ],
+      "children": [
+        "0fa5c6bc-5b58-40f5-a07e-d787e26d8b56"
+      ]
+    }
+  },
+  {
+    "id": "d8897e67-db7c-4b72-ae7c-69aae266b140",
+    "data": {
+      "gender": "M",
+      "first name": "Demo 12",
+      "last name": "Demo 12",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "children": [
+        "8c92765f-92d3-4120-90dd-85a28302504c"
+      ],
+      "spouses": [
+        "9397093b-30bb-420b-966f-62596b58447f"
+      ]
+    }
+  },
+  {
+    "id": "9397093b-30bb-420b-966f-62596b58447f",
+    "data": {
+      "gender": "F",
+      "first name": "Demo 13",
+      "last name": "Demo 13",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png"
+    },
+    "rels": {
+      "spouses": [
+        "d8897e67-db7c-4b72-ae7c-69aae266b140"
+      ],
+      "children": [
+        "8c92765f-92d3-4120-90dd-85a28302504c"
+      ]
+    }
+  }
+]

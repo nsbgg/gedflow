@@ -1,0 +1,7 @@
+<svg width="131" height="214" viewBox="0 0 131 214" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M112.5 102.5C102.5 99.5 89.3564 100 75.5 124C70.9624 131.035 67.6446 137.496 63.4999 142.36C55.9999 151 48 151 43.5 151C29.5 151 10 136 10 111.5C10 71 34.5 62 75.5 67.5C109 70 121.5 58.5 121 41.5C120.5 24.5 113 18 99 18C81 18 75.5 34.5 75.5 51V171.5C75.5 190.5 68 199 55 199.5C43.5 199.5 30.8754 193.989 31.5 176.5C32 162.5 42.5 154 52.5 150" pathLength="1" stroke="#76AB1A" stroke-width="14" stroke-miterlimit="16" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="0 1.5" stroke-dashoffset="0.2">
+  <animate attributeName="stroke-dasharray" values="0 1.5;1 1;0 1.5" keyTimes="0;0.5;1" dur="2s" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" fill="freeze" />
+  <animate attributeName="stroke-dashoffset" values="0.2;0;-1" keyTimes="0;0.5;1" dur="2s" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" fill="freeze" />
+  <animate attributeName="stroke-linecap" values="butt;round;round;butt" keyTimes="0;0.001;0.999;1" dur="2s" calcMode="discrete" fill="freeze" />
+</path>
+</svg>

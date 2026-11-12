@@ -1,0 +1,27 @@
+{
+  "name": "@gedflow/auth",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {},
+  "dependencies": {
+    "@better-auth/passkey": "1.7.18",
+    "@gedflow/db": "workspace:*",
+    "@gedflow/env": "workspace:*",
+    "better-auth": "catalog:",
+    "dotenv": "catalog:",
+    "nodemailer": "^10.4.0",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@gedflow/config": "workspace:*",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^5.9.3"
+  }
+}

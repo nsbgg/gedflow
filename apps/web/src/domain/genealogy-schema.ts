@@ -1,0 +1,55 @@
+import z from "zod";
+
+const chartPersonSchema = z.object({
+  id: z.string().min(1),
+  data: z.record(z.string(), z.unknown()),
+  rels: z.object({
+    parents: z.array(z.string()),
+    spouses: z.array(z.string()),
+    children: z.array(z.string()),
+  }),
+}).passthrough();
+
+export const gedflowJsonSchema = z.object({
+  format: z.literal("gedflow"),
+  version: z.literal(1),
+  tree: z.object({
+    title: z.string().min(1),
+  }).passthrough(),
+  people: z.array(chartPersonSchema).min(1),
+  images: z.array(z.object({
+    id: z.string().min(1),
+    personId: z.string().min(1).optional(),
+    data: z.string().optional(),
+    src: z.string().optional(),
+    mimeType: z.string().optional(),
+    name: z.string().optional(),
+  }).passthrough()).default([]),
+}).passthrough();
+
+export const gedflowJsonV2Schema = z.object({
+  format: z.literal("gedflow"),
+  version: z.literal(2),
+  tree: z.object({ title: z.string().min(1) }).passthrough(),
+  people: z.array(z.object({
+    id: z.string().min(1),
+    gender: z.enum(["M", "F", "U"]),
+    names: z.array(z.record(z.string(), z.unknown())),
+    notes: z.array(z.string()),
+    events: z.array(z.record(z.string(), z.unknown())),
+    residences: z.array(z.record(z.string(), z.unknown())),
+    media: z.array(z.record(z.string(), z.unknown())),
+    rawData: z.record(z.string(), z.unknown()),
+  }).passthrough()).min(1),
+  relationships: z.array(z.object({
+    id: z.string().min(1),
+    type: z.enum(["partner", "parent_child", "guardian", "other"]),
+    personIds: z.array(z.string()),
+    childIds: z.array(z.string()),
+    events: z.array(z.unknown()),
+    source: z.enum(["gedcom", "json", "inferred", "user"]),
+  }).passthrough()),
+  images: z.array(z.object({ id: z.string().min(1), personId: z.string().optional(), src: z.string(), name: z.string().optional(), mimeType: z.string().optional() }).passthrough()).default([]),
+}).passthrough();
+
+export type GedflowJson = z.infer<typeof gedflowJsonSchema> | z.infer<typeof gedflowJsonV2Schema>;

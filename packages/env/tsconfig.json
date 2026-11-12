@@ -1,0 +1,3 @@
+{
+  "extends": "@gedflow/config/tsconfig.base.json"
+}

@@ -1,0 +1,13 @@
+[
+  {
+    "id": "0",
+    "data": {
+      "first name": "Demo 1",
+      "last name": "Demo 1",
+      "birthday": "01.01.1900",
+      "avatar": "/gf.png",
+      "gender": "M"
+    },
+    "rels": {}
+  }
+]

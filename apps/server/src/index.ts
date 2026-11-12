@@ -1,0 +1,62 @@
+import { consumeRequestBudget } from '@gedflow/api/services/request-limit';
+import { createContext } from "@gedflow/api/context";
+import { appRouter } from "@gedflow/api/routers/index";
+import { auth } from "@gedflow/auth";
+import { env } from "@gedflow/env/server";
+import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { toNodeHandler } from "../node_modules/better-auth/dist/integrations/node.mjs";
+import cors from "cors";
+import express from "express";
+
+const app = express();
+app.use((req, res, next) => {
+  if (req.headers.origin && req.headers.origin !== env.CORS_ORIGIN) { res.status(403).end(); return; }
+  try { consumeRequestBudget('http:' + req.socket.remoteAddress, 300); }
+  catch { res.status(429).json({ error: { message: 'Too many requests. Please try again shortly.' } }); return; }
+  next();
+});
+
+app.use(
+  cors({
+    origin: env.CORS_ORIGIN,
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+  }),
+);
+
+app.all("/api/auth{/*path}", toNodeHandler(auth));
+
+const jsonBodyLimit = process.env.GEDFLOW_JSON_BODY_LIMIT || "50mb";
+app.use(express.json({ limit: jsonBodyLimit }));
+
+app.use(
+  "/trpc",
+  createExpressMiddleware({
+    router: appRouter,
+    createContext,
+  }),
+);
+
+app.get("/", (_req, res) => {
+  res.status(200).send("OK");
+});
+
+app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number"
+    ? error.status
+    : 500;
+  if (status === 413) {
+    res.status(413).json({ error: { message: "The request is too large. Please use a smaller file or fewer images." } });
+    return;
+  }
+  if (status === 400) {
+    res.status(400).json({ error: { message: "The request contains invalid JSON." } });
+    return;
+  }
+  next(error);
+});
+
+app.listen(Number(process.env.PORT) || 3000, () => {
+  console.log("Server is running on http://localhost:3000");
+});

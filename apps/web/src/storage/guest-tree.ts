@@ -1,0 +1,153 @@
+import type { Data } from "../types/data";
+
+const DATABASE_NAME = "gedflow-guest";
+const DATABASE_VERSION = 1;
+const STORE_NAME = "trees";
+const RECORD_ID = "current";
+const SESSION_STORAGE_KEY = "gedflow-guest-session";
+const FALLBACK_STORAGE_KEY = "gedflow-guest-tree";
+export const DEFAULT_GUEST_TIMEOUT_MS = 30 * 60 * 1000;
+let fallbackSessionId: string | undefined;
+
+export type GuestTreeRecord = {
+  id: typeof RECORD_ID;
+  data: Data;
+  mainId?: string;
+  lastActivity: number;
+  expiresAt: number;
+  sessionId: string;
+};
+
+export function isGuestTreeExpired(record: Pick<GuestTreeRecord, "expiresAt">, now = Date.now()) {
+  return record.expiresAt <= now;
+}
+
+function createSessionId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function getSessionId() {
+  if (typeof sessionStorage === "undefined") return fallbackSessionId || (fallbackSessionId = createSessionId());
+  try {
+    const existing = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (existing) return existing;
+    const sessionId = createSessionId();
+    sessionStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+    return sessionId;
+  } catch {
+    return fallbackSessionId || (fallbackSessionId = createSessionId());
+  }
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB is not available in this browser"));
+      return;
+    }
+
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(STORE_NAME, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Could not open guest storage"));
+  });
+}
+
+async function withStore<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
+  const database = await openDatabase();
+  return new Promise<T>((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, mode);
+    const request = operation(transaction.objectStore(STORE_NAME));
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Guest storage operation failed"));
+    transaction.oncomplete = () => database.close();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Guest storage transaction failed"));
+  });
+}
+
+function readFallbackTree(): GuestTreeRecord | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(FALLBACK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) as GuestTreeRecord : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFallbackTree(record: GuestTreeRecord) {
+  if (typeof localStorage === "undefined") throw new Error("Browser storage is unavailable");
+  localStorage.setItem(FALLBACK_STORAGE_KEY, JSON.stringify(record));
+}
+
+function removeFallbackTree() {
+  try { localStorage.removeItem(FALLBACK_STORAGE_KEY); } catch { /* best effort */ }
+}
+
+async function validateTreeRecord(record: GuestTreeRecord | null, now: number) {
+  if (!record) return null;
+  if (!record.sessionId || record.sessionId !== getSessionId() || isGuestTreeExpired(record, now)) {
+    await deleteGuestTree();
+    return null;
+  }
+  return record;
+}
+
+export async function loadGuestTree(now = Date.now()): Promise<GuestTreeRecord | null> {
+  try {
+    const record = await withStore<GuestTreeRecord | undefined>("readonly", (store) => store.get(RECORD_ID));
+    const validated = await validateTreeRecord(record || null, now);
+    if (validated) return validated;
+  } catch {
+    // Fall through to the localStorage fallback.
+  }
+  return validateTreeRecord(readFallbackTree(), now);
+}
+
+export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEFAULT_GUEST_TIMEOUT_MS) {
+  const now = Date.now();
+  const record = {
+    id: RECORD_ID,
+    data,
+    mainId,
+    lastActivity: now,
+    expiresAt: now + timeoutMs,
+    sessionId: getSessionId(),
+  } satisfies GuestTreeRecord;
+  try {
+    await withStore<IDBValidKey>("readwrite", (store) => store.put(record));
+  } catch {
+    writeFallbackTree(record);
+  }
+}
+
+export async function touchGuestTree(timeoutMs = DEFAULT_GUEST_TIMEOUT_MS) {
+  const record = await loadGuestTree();
+  if (!record) return;
+  const now = Date.now();
+  const updatedRecord = {
+    ...record,
+    lastActivity: now,
+    expiresAt: now + timeoutMs,
+    sessionId: getSessionId(),
+  } satisfies GuestTreeRecord;
+  try {
+    await withStore<IDBValidKey>("readwrite", (store) => store.put(updatedRecord));
+  } catch {
+    writeFallbackTree(updatedRecord);
+  }
+}
+
+export async function deleteGuestTree() {
+  try {
+    await withStore<undefined>("readwrite", (store) => store.delete(RECORD_ID));
+  } catch {
+    // Storage may already be unavailable or deleted; deletion is best effort.
+  }
+  removeFallbackTree();
+}
