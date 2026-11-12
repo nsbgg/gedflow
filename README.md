@@ -40,10 +40,14 @@ This project uses SQLite with Drizzle ORM.
 
 2. Update your `.env` file in the `apps/server` directory with the appropriate connection details if needed.
 
-3. Apply the schema to your database:
+3. Start the backend. For a local `file:` connection, an empty or missing database is
+   initialized automatically with all checked-in migrations before the server accepts
+   requests. Existing databases and remote Turso connections are left unchanged.
+
+For later schema upgrades, apply migrations explicitly:
 
 ```bash
-bun run db:push
+bun run db:migrate
 ```
 
 Then, run the development server:

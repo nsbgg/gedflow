@@ -2,6 +2,8 @@ import { createContext } from "@gedflow/api/context";
 import { appRouter } from "@gedflow/api/routers/index";
 import { auth, authCapabilities } from "@gedflow/auth";
 import { env } from "@gedflow/env/server";
+import { db } from '@gedflow/db';
+import { initializeLocalDatabase } from '@gedflow/db/initialize';
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { toNodeHandler } from "../node_modules/better-auth/dist/integrations/node.mjs";
 import cors from "cors";
@@ -15,6 +17,10 @@ import { attachCollaborationStream } from './collaboration-stream';
 import proxyaddr from 'proxy-addr';
 import { consumeRequestBudget } from '@gedflow/api/services/request-limit';
 import { pruneExpiredLayoutSnapshots } from '@gedflow/api/routers/layout-cache';
+
+if (await initializeLocalDatabase(db.$client, env.DATABASE_URL)) {
+  console.log('Initialized local database with the current schema.');
+}
 
 const app = express();
 if (env.GEDFLOW_TRUSTED_PROXIES) {
