@@ -62,8 +62,10 @@ Apply the additive migrations before starting the new API:
 - `0008_broken_the_hand.sql`: adds verified-enrollment and failed-attempt tracking.
   It preserves existing activated 2FA credentials and leaves pending enrollments unverified.
 
-Use the deployment's existing migration process, or `bun run db:push` for the
-repository's local development workflow. Do not replay already applied SQL.
+Use `bun run db:migrate` with the deployment's database configuration. A missing or
+empty local file database is initialized on API startup; existing databases need
+explicit migrations. Do not replay already applied SQL. For a database previously
+created with `db:push`, reconcile its schema and migration journal on a backup first.
 Back up the database before schema updates and keep backups out of Git.
 For an existing installation, apply migration `0008_broken_the_hand.sql` before
 starting 1.7.18. Its data backfill is required to preserve verified enrollments;

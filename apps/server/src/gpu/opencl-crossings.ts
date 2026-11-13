@@ -58,7 +58,7 @@ function loadOpenCl() {
     clReleaseContext: { args:[T.ptr], returns:T.i32 },
   });
 }
-type Handle = ReturnType<typeof ptr> | null;
+type Handle = ReturnType<ReturnType<typeof loadOpenCl>["symbols"]["clCreateContext"]>;
 const check = (code: number, operation: string) => { if (code !== 0) throw new Error(`${operation} failed (${code})`); };
 
 /** One context/queue per backend worker. No browser code imports this module. */

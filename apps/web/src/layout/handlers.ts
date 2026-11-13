@@ -1,7 +1,7 @@
 import * as d3 from "d3"
-import { TreeDatum } from "../types/treeData"
-import { Data, Datum } from "../types/data"
-import { CalculateTreeOptions } from "./calculate-tree"
+import type { TreeDatum } from "../types/treeData"
+import type { Data, Datum } from "../types/data"
+import type { CalculateTreeOptions } from "./calculate-tree"
 
 export function sortChildrenWithSpouses(children: Datum[], datum: Datum, data: Data) {
   if (!datum.rels.children) return
@@ -87,7 +87,7 @@ export function setupSiblings({
 
     for (let i = 0; i < siblings.length; i++) {
       const sib: TreeDatum = {
-        data: siblings[i],
+        data: siblings[i]!,
         sibling: true,
         x: 0.0,  // to be calculated in positionSiblings
         y: main.y,
@@ -132,7 +132,7 @@ export function setupSiblings({
     const main_sorted_index = sorted_siblings.findIndex(d => d.data.id === main.data.id)
     for (let i = 0; i < sorted_siblings.length; i++) {
       if (i === main_sorted_index) continue
-      const sib = sorted_siblings[i]
+      const sib = sorted_siblings[i]!
       if (i < main_sorted_index) {
         sib.x = (x_range[0] ?? 0) - node_separation*(main_sorted_index - i)
       } else {
@@ -173,7 +173,7 @@ export function handlePrivateCards({
     function checkParentsAndSpouses(d_id: Datum['id']) {
       if (is_private) return
       if (private_persons.hasOwnProperty(d_id)) {
-        is_private = private_persons[d_id]
+        is_private = private_persons[d_id] ?? false
         return is_private
       }
       const d = data_stash.find(d0 => d0.id === d_id)

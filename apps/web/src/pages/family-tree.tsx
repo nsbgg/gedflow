@@ -31,7 +31,7 @@ import { determineRedrawScope } from "../layout/incremental-redraw";
 import { appendGuestHistory, deleteGuestTree, loadGuestTree, saveGuestTree, touchGuestTree } from "../storage/guest-tree";
 import { parseGedcom } from "../utils/gedcom";
 import { exceedsImportLayoutLimits, getImportLayoutStats, getInitialMainId } from "../utils/import-layout";
-import { getDisplayName, normalizeChartData, reconcileRemovedParentFamilyMetadata } from "../utils/chart-data";
+import { getDisplayName, normalizeChartData, removePersonRelationship } from "../utils/chart-data";
 import { getChartLifecycleKey } from "../utils/chart-lifecycle";
 import { createGedflowJson, parseGedflowHistorySnapshot, parseGedflowJson } from "../utils/gedflow-json";
 import { createGedcom } from "../utils/gedcom-export";
@@ -1883,25 +1883,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!selectedPersonId) return;
     startGraphUpdate();
     await waitForGraphPaint();
-    const reciprocalKind = kind === "parents" ? "children" : kind === "children" ? "parents" : "spouses";
-    let updatedData = normalizeChartData(data.map((person) => {
-      if (person.id !== selectedPersonId && person.id !== relatedId) return person;
-      const removeId = person.id === selectedPersonId ? relatedId : selectedPersonId;
-      const relationKind = person.id === selectedPersonId ? kind : reciprocalKind;
-      return {
-        ...person,
-        rels: { ...person.rels, [relationKind]: person.rels[relationKind].filter((id) => id !== removeId) },
-        data: {
-          ...person.data,
-          relationships: Array.isArray(person.data.relationships)
-            ? person.data.relationships.filter((value: unknown) => !(value && typeof value === "object" && (value as { personId?: unknown }).personId === removeId))
-            : person.data.relationships,
-        },
-      };
-    }));
-    if (kind === "parents" || kind === "children") {
-      updatedData = reconcileRemovedParentFamilyMetadata(data, updatedData, selectedPersonId, relatedId);
-    }
+    const updatedData = removePersonRelationship(data, selectedPersonId, kind, relatedId);
     if (!await updateChartDataIncrementally(updatedData, true)) return;
     if (relationPersonId === relatedId) setRelationPersonId("");
     try {

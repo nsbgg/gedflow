@@ -1,5 +1,5 @@
-import { TreeDatum } from "../types/treeData";
-import { Tree } from "../layout/calculate-tree";
+import type { TreeDatum } from "../types/treeData";
+import type { Tree } from "../layout/calculate-tree";
 
 export function isAllRelativeDisplayed(d: TreeDatum, data: TreeDatum[]) {
   const r = d.data.rels

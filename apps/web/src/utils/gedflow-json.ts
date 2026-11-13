@@ -1,5 +1,5 @@
 import type { Data } from "../types/data";
-import { gedflowJsonSchema, gedflowJsonV2Schema, gedflowJsonV3Schema, type GedflowJson } from "../domain/genealogy-schema";
+import { gedflowJsonSchema, gedflowJsonV2Schema, gedflowJsonV3Schema } from "../domain/genealogy-schema";
 import { fromCanonicalGenealogyTree, toCanonicalGenealogyTree, type CanonicalGenealogyTree } from "../domain/genealogy-model";
 import { normalizeChartData } from "./chart-data";
 import type { LayoutTreeDto } from "../layout/layout-protocol";
@@ -48,11 +48,11 @@ export function parseGedflowHistorySnapshot(snapshot: unknown): Data {
   return parseGedflowJson(document);
 }
 
-export function createGedflowJson(data: Data, options: GedflowExportOptions = {}): GedflowJson & GedflowExportOptions {
+export function createGedflowJson(data: Data, options: GedflowExportOptions = {}) {
   const canonical = toCanonicalGenealogyTree(data, options.title);
   return {
-    format: "gedflow",
-    version: 3,
+    format: "gedflow" as const,
+    version: 3 as const,
     about: gedflowAbout,
     tree: { title: canonical.title },
     people: canonical.people,

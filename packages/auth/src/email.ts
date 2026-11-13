@@ -12,9 +12,11 @@ type EmailMessage = { from: string; to: string } & ReturnType<typeof renderAccou
 type SmtpFactory = (options: SMTPTransport.Options) => {
   sendMail: (message: EmailMessage) => Promise<{ accepted?: unknown[]; rejected?: unknown[] }>;
 };
+export type SmtpOptions = SMTPTransport.Options;
+export type EmailFetch = (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>;
 type AuthMessage = { user: { email: string; name?: string }; url: string };
 
-export function createAuthEmailOptions(config: EmailConfig, send: typeof fetch = fetch,
+export function createAuthEmailOptions(config: EmailConfig, send: EmailFetch = fetch,
   smtpFactory: SmtpFactory = options => nodemailer.createTransport(options)) {
   if (config.endpoint && config.smtp) throw new Error('Configure either SMTP or GEDFLOW_EMAIL_ENDPOINT, not both.');
   if (Boolean(config.endpoint || config.smtp) !== Boolean(config.from)) throw new Error('Configure both GEDFLOW_EMAIL_FROM and an email endpoint or SMTP settings.');

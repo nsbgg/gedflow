@@ -226,7 +226,7 @@ button { touch-action: manipulation; }
 .create-person-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .create-person-heading h2 { font-size: 20px; }
 .create-person-dialog > p { margin-top: 12px; color: var(--gf-muted); font-size: 14px; }
-.create-person-body { min-height: 0; overflow-y: auto; margin-top: 24px; padding: 2px 6px 4px 2px; }
+.create-person-body { min-height: 0; overflow-y: auto; margin-top: 24px; padding: 6px; }
 .create-person-fields { display: grid; gap: 24px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .person-details-fields { display: grid; gap: 24px; min-width: 0; }
 .create-person-fields .person-details-group { display: grid; min-width: 0; margin: 0; padding: 16px 0 0; gap: 16px; border: 0; border-top: 1px solid var(--gf-line); }
@@ -325,9 +325,9 @@ button { touch-action: manipulation; }
 .account-popup .account-form input { min-height: 44px; border: 1px solid #58635b; border-radius: 7px; background: var(--gf-ground); padding: 10px 12px; font-size: 14px; }
 .account-popup .account-form input::placeholder { color: var(--gf-meta); opacity: 1; }
 .account-popup .account-form input:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: 2px; border-color: var(--gf-accent); box-shadow: none; }
-.account-popup-password-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.account-popup-password-heading a, .account-popup-verification { color: var(--gf-muted); font-size: 12px; font-weight: 400; text-decoration: none; text-underline-offset: 3px; }
-.account-popup-password-heading a:hover, .account-popup-verification:hover { color: var(--gf-text); text-decoration: underline; }
+.account-popup-password-heading, .account-password-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.account-popup-password-heading a, .account-password-heading a, .account-popup-verification { color: var(--gf-muted); font-size: 12px; font-weight: 400; text-decoration: none; text-underline-offset: 3px; }
+.account-popup-password-heading a:hover, .account-password-heading a:hover, .account-popup-verification:hover { color: var(--gf-text); text-decoration: underline; }
 .account-popup .account-popup-submit { min-height: 44px; margin: 2px 0 0; background: var(--gf-accent); border-color: var(--gf-accent); color: #17220f; font-size: 14px; font-weight: 650; }
 .account-popup .account-popup-submit:hover:not(:disabled) { background: #b8df87; border-color: #b8df87; }
 .account-popup .account-passkey-signin { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }

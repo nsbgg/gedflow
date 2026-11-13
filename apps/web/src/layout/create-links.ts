@@ -1,5 +1,4 @@
-import { TreeDatum } from "../types/treeData"
-import type { Tree } from "./calculate-tree"
+import type { TreeDatum } from "../types/treeData"
 
 export interface Link {
   d: [number, number][]
@@ -32,6 +31,7 @@ export function createLinks(d: TreeDatum, is_horizontal: boolean = false, orthog
   function handleAncestrySide(d: TreeDatum) {
     if (!d.parents) return
     const p1 = d.parents[0]
+    if (!p1) return
     const p2 = d.parents[1] || p1
 
     const p = {x: getMid(p1, p2, 'x'), y: getMid(p1, p2, 'y')}
@@ -57,7 +57,7 @@ export function createLinks(d: TreeDatum, is_horizontal: boolean = false, orthog
   function handleProgenySide(d: TreeDatum) {
     if (!d.children || d.children.length === 0) return
 
-    d.children.filter((child) => !child.unrelated).forEach((child, i) => {
+    d.children.filter((child) => !child.unrelated).forEach((child) => {
       const other_parent = otherParent(child, d) || d
       // A relationship partner can be a real node that has not received the
       // temporary spouse-coordinate fields yet. In the all-people forest,

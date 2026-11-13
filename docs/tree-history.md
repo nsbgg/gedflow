@@ -57,7 +57,8 @@ does not claim immediate shrinking of the SQLite file: freed pages can be reused
 Existing trees receive a baseline at their current revision on their first saved
 edit. The system cannot reconstruct revisions from before history was enabled.
 Tree deletion cascades to its history. History is accessible only to the tree
-owner; MCP read tokens may inspect it, and applying changes requires write access.
+owner and invited editors; viewers cannot read full history. MCP read tokens may
+inspect authorized history, and applying changes requires write access.
 Actor names and MCP connection names are captured without storing token secrets.
 Private tree API responses use `Cache-Control: no-store`.
 

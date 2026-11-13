@@ -16,7 +16,7 @@ const { appRouter } = await import('@gedflow/api/routers/index');
 const { createMcpToken, authenticateMcpToken } = await import('@gedflow/api/services/mcp-tokens');
 const client = (db as any).$client;
 const password = 'synthetic-test-password-123';
-const document = { format: 'gedflow', version: 3, tree: { title: 'Private tree' }, people: [], relationships: [], images: [] };
+const document = { format: 'gedflow' as const, version: 3 as const, tree: { title: 'Private tree' }, people: [], relationships: [], images: [] };
 let owner: any, other: any;
 let nextIp = 1;
 async function createUser(name: string) {
@@ -25,7 +25,7 @@ async function createUser(name: string) {
     body: JSON.stringify({ name, email: `${name}@example.test`, password }),
   }));
   expect(response.status).toBe(200);
-  const data = await response.json();
+  const data = await response.json() as { user: { id: string } };
   const headers = new Headers({ Cookie: response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') });
   const session = await auth.api.getSession({ headers });
   return { id: data.user.id, headers, cookie: headers.get('cookie'), caller: appRouter.createCaller({ auth: null, session, headers }) };

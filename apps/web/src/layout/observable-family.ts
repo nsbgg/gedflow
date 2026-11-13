@@ -1,4 +1,4 @@
-import type { Data, Datum } from "../types/data";
+import type { Data } from "../types/data";
 
 export type ObservablePerson = {
   id: string;
@@ -86,7 +86,7 @@ export function toObservableFamilyModel(data: Data): ObservableFamilyModel {
       if (splitFamilies.length) {
         const matchesParents = (family: ObservableFamily) => family.spouses.length === parents.length
           && parents.every(id => family.spouses.includes(id));
-        const originalFamily = splitFamilies.map(family => familyMap.get(family.id.split(":edited-parents:")[0]))
+        const originalFamily = splitFamilies.map(family => familyMap.get(family.id.split(":edited-parents:")[0]!))
           .find((family): family is ObservableFamily => Boolean(family && matchesParents(family)));
         const sharedFamily = originalFamily || [...familyMap.values()].find(matchesParents)
           || ensure(`inferred:${[...parents].sort().join(",")}`);
@@ -145,7 +145,7 @@ export function solveConstrainedOrder<T>(items: T[], priority: Map<T, number>, b
     const available = [...pending].filter(item => [...(before.get(item) || [])].every(previous => !pending.has(previous)));
     if (!available.length) return [...items].sort((a, b) => (priority.get(a)! - priority.get(b)!));
     available.sort((a, b) => (priority.get(a)! - priority.get(b)!) || items.indexOf(a) - items.indexOf(b));
-    const next = available[0];
+    const next = available[0]!;
     pending.delete(next);
     result.push(next);
   }

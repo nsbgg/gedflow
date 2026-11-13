@@ -1,9 +1,10 @@
 import { createCrossingAccelerator, type CrossingAccelerator } from "./gpu/crossing-accelerator";
 import { createRouteCounter } from "./native/route-counter";
+import { hasOnlyRemovedRelationships, hasOnlyChangedPartners } from "./layout-changes";
 
 let accelerator: Promise<CrossingAccelerator> | undefined;
 let routeCounter: ReturnType<typeof createRouteCounter> | undefined;
-type Data = Array<Record<string, any>>;
+import type { Data } from "../../web/src/types/data";
 type LayoutOptions = {
     main_id: string;
     show_all_people: boolean;
@@ -96,7 +97,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             ? (await import(new URL('layout/incremental-relation-layout.ts', webSource).href))
                 .calculateIncrementalRelationLayout(normalizeChartData(previous.data), data, previous.tree, undefined, true)
             : null);
+        // Prefer fixed-card routing, but let the normal solver rearrange a
+        // split/rejoined partner block when it has no safe incremental route.
         if (previous && options.show_all_people && !incremental && !needsGenerationLayout &&
+            !hasOnlyRemovedRelationships(previous.data, data) &&
+            !hasOnlyChangedPartners(previous.data, data) &&
             previous.tree.nodes.length === data.length &&
             data.every((person: Record<string, any>) => previous.tree.nodes.some((node: any) => node.personId === person.id)) &&
             data.some((person: Record<string, any>) => {

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openLiveLayoutSocket } from './helpers/live-layout';
 
 for (const reverse of [false, true]) {
 test.skipIf(!process.env.GEDFLOW_TEST_LIVE_LAYOUT)(`live backend creates a generation between separate couples (root becomes ${reverse ? 'child' : 'parent'})`, async () => {
@@ -18,8 +19,8 @@ test.skipIf(!process.env.GEDFLOW_TEST_LIVE_LAYOUT)(`live backend creates a gener
       spouse: true, status: 'partnership', person_ids: [a.personId, b.personId], kind: 'partner' };
   });
   const requestId = crypto.randomUUID();
+  const socket = await openLiveLayoutSocket();
   const response = await new Promise<{ nodes: any[]; links: any[] }>((resolve, reject) => {
-    const socket = new WebSocket(process.env.GEDFLOW_TEST_LAYOUT_URL || 'ws://localhost:3000/layout');
     const timer = setTimeout(() => { socket.close(); reject(new Error('layout timeout')); }, 15000);
     const result = { nodes: [] as any[], links: [] as any[] };
     socket.onopen = () => socket.send(JSON.stringify({ type: 'layout', requestId, data: after,
@@ -58,8 +59,8 @@ test.skipIf(!process.env.GEDFLOW_TEST_LIVE_LAYOUT)('live backend adds a person t
     is_horizontal: false, show_all_people: true, debug_crossings: [], debug_family_junctions: [],
   } };
   const requestId = crypto.randomUUID();
+  const socket = await openLiveLayoutSocket();
   const response = await new Promise<{ strategy: string; nodes: any[] }>((resolve, reject) => {
-    const socket = new WebSocket(process.env.GEDFLOW_TEST_LAYOUT_URL || 'ws://localhost:3000/layout');
     const timer = setTimeout(() => { socket.close(); reject(new Error('layout timeout')); }, 15000);
     const nodes: any[] = [];
     socket.onopen = () => socket.send(JSON.stringify({ type: 'layout', requestId,
@@ -98,8 +99,8 @@ test.skipIf(!process.env.GEDFLOW_TEST_LIVE_LAYOUT)('live backend adds a partners
     main_id: 'a', is_horizontal: false, show_all_people: true, debug_crossings: [], debug_family_junctions: [],
   } };
   const requestId = crypto.randomUUID();
+  const socket = await openLiveLayoutSocket();
   const response = await new Promise<{ strategy: string; crossings: unknown[]; nodes: any[]; links: any[] }>((resolve, reject) => {
-    const socket = new WebSocket(process.env.GEDFLOW_TEST_LAYOUT_URL || 'ws://localhost:3000/layout');
     const timer = setTimeout(() => { socket.close(); reject(new Error('layout timeout')); }, 15000);
     let crossings: unknown[] = [], nodes: any[] = [], links: any[] = [];
     socket.onopen = () => socket.send(JSON.stringify({ type: 'layout', requestId, data: after, previous,

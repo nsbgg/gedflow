@@ -2,6 +2,7 @@
   "extends": "@gedflow/config/tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
+    "allowJs": true,
     "outDir": "dist",
     "paths": {
       "@/*": ["./src/*"]

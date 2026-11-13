@@ -1,4 +1,4 @@
-import { Data, Datum } from "../types/data"
+import type { Data, Datum } from "../types/data"
 
 type RelType = 'daughter' | 'son' | 'mother' | 'father' | 'spouse'
 

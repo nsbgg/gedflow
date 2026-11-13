@@ -1,4 +1,4 @@
-import { Datum } from './data';
+import type { Datum } from './data';
 
 /**
  * Represents a node in the family tree.

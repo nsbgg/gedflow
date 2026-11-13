@@ -30,7 +30,7 @@
         "firstName": "Abraham",
         "lastName": "Simpson",
         "gender": "M",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/6.webp",
         "relationships": [],
         "relations": [
           {
@@ -58,7 +58,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/6.webp",
             "name": "Character portrait"
           }
         ],
@@ -114,7 +114,7 @@
         "firstName": "Bart",
         "lastName": "Simpson",
         "gender": "M",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/3.webp",
         "relations": [
           {
             "type": "parent-child",
@@ -131,7 +131,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/3.webp",
             "name": "Character portrait"
           }
         ],
@@ -193,7 +193,7 @@
         "firstName": "Clancy",
         "lastName": "Bouvier",
         "gender": "M",
-        "avatar": "/gf.png",
+        "avatar": "https://simpsonswiki.com/wiki/Special:FilePath/Clancy_Bouvier_The_Way_We_Was.png",
         "relationships": [],
         "relations": [
           {
@@ -245,7 +245,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://simpsonswiki.com/wiki/Special:FilePath/Clancy_Bouvier_The_Way_We_Was.png",
             "name": "Character portrait"
           }
         ],
@@ -301,7 +301,7 @@
         "firstName": "Homer",
         "lastName": "Simpson",
         "gender": "M",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/1.webp",
         "relationships": [],
         "relations": [
           {
@@ -365,7 +365,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/1.webp",
             "name": "Character portrait"
           }
         ],
@@ -430,7 +430,7 @@
         "firstName": "Jacqueline",
         "lastName": "Bouvier",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://simpsonswiki.com/wiki/Special:FilePath/Jacqueline_Bouvier.png",
         "relationships": [],
         "relations": [
           {
@@ -482,7 +482,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://simpsonswiki.com/wiki/Special:FilePath/Jacqueline_Bouvier.png",
             "name": "Character portrait"
           }
         ],
@@ -538,7 +538,7 @@
         "firstName": "Lisa",
         "lastName": "Simpson",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/4.webp",
         "relations": [
           {
             "type": "parent-child",
@@ -555,7 +555,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/4.webp",
             "name": "Character portrait"
           }
         ],
@@ -617,7 +617,7 @@
         "firstName": "Maggie",
         "lastName": "Simpson",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/5.webp",
         "relations": [
           {
             "type": "parent-child",
@@ -634,7 +634,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/5.webp",
             "name": "Character portrait"
           }
         ],
@@ -692,7 +692,7 @@
         "firstName": "Marge",
         "lastName": "Simpson",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/2.webp",
         "relationships": [],
         "relations": [
           {
@@ -756,7 +756,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/2.webp",
             "name": "Character portrait"
           }
         ],
@@ -819,7 +819,7 @@
         "firstName": "Mona",
         "lastName": "Simpson",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://simpsonswiki.com/wiki/Special:FilePath/Mona_Simpson.png",
         "relationships": [],
         "relations": [
           {
@@ -847,7 +847,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://simpsonswiki.com/wiki/Special:FilePath/Mona_Simpson.png",
             "name": "Character portrait"
           }
         ],
@@ -892,7 +892,7 @@
         "firstName": "Patty",
         "lastName": "Bouvier",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/7.webp",
         "relations": [
           {
             "type": "parent-child",
@@ -909,7 +909,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/7.webp",
             "name": "Character portrait"
           }
         ],
@@ -956,7 +956,7 @@
         "firstName": "Selma",
         "lastName": "Bouvier",
         "gender": "F",
-        "avatar": "/gf.png",
+        "avatar": "https://cdn.thesimpsonsapi.com/500/character/8.webp",
         "relations": [
           {
             "type": "parent-child",
@@ -973,7 +973,7 @@
         ],
         "images": [
           {
-            "src": "/gf.png",
+            "src": "https://cdn.thesimpsonsapi.com/500/character/8.webp",
             "name": "Character portrait"
           }
         ],
@@ -1142,67 +1142,67 @@
     {
       "id": "Abraham_Simpson:image:0",
       "personId": "Abraham_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/6.webp",
       "name": "Character portrait"
     },
     {
       "id": "Bart_Simpson:image:0",
       "personId": "Bart_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/3.webp",
       "name": "Character portrait"
     },
     {
       "id": "Clancy_Bouvier:image:0",
       "personId": "Clancy_Bouvier",
-      "src": "/gf.png",
+      "src": "https://simpsonswiki.com/wiki/Special:FilePath/Clancy_Bouvier_The_Way_We_Was.png",
       "name": "Character portrait"
     },
     {
       "id": "Homer_Simpson:image:0",
       "personId": "Homer_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/1.webp",
       "name": "Character portrait"
     },
     {
       "id": "Jacqueline_Bouvier:image:0",
       "personId": "Jacqueline_Bouvier",
-      "src": "/gf.png",
+      "src": "https://simpsonswiki.com/wiki/Special:FilePath/Jacqueline_Bouvier.png",
       "name": "Character portrait"
     },
     {
       "id": "Lisa_Simpson:image:0",
       "personId": "Lisa_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/4.webp",
       "name": "Character portrait"
     },
     {
       "id": "Maggie_Simpson:image:0",
       "personId": "Maggie_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/5.webp",
       "name": "Character portrait"
     },
     {
       "id": "Marge_Simpson:image:0",
       "personId": "Marge_Simpson",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/2.webp",
       "name": "Character portrait"
     },
     {
       "id": "Mona_Simpson:image:0",
       "personId": "Mona_Simpson",
-      "src": "/gf.png",
+      "src": "https://simpsonswiki.com/wiki/Special:FilePath/Mona_Simpson.png",
       "name": "Character portrait"
     },
     {
       "id": "Patty_Bouvier:image:0",
       "personId": "Patty_Bouvier",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/7.webp",
       "name": "Character portrait"
     },
     {
       "id": "Selma_Bouvier:image:0",
       "personId": "Selma_Bouvier",
-      "src": "/gf.png",
+      "src": "https://cdn.thesimpsonsapi.com/500/character/8.webp",
       "name": "Character portrait"
     }
   ]

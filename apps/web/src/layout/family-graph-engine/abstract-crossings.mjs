@@ -2,6 +2,7 @@
 // provided their edge order/ranks stay fixed. Every comparison reads current X.
 const indexesByEdges = new WeakMap();
 
+/** @param {any[]} edges @param {Set<unknown> | null} [focusGroups] @returns {number} */
 export function countAbstractCrossings(edges, focusGroups = null) {
   let byRank = indexesByEdges.get(edges);
   if (!byRank) {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createAuthEmailOptions } from '../../../packages/auth/src/email';
-import type SMTPTransport from 'nodemailer/lib/smtp-transport';
+import type { SmtpOptions } from '../../../packages/auth/src/email';
 import { renderAccountEmail } from '../../../packages/auth/src/email-template';
 
 const config = { endpoint: 'https://mail.example.test/send', from: 'accounts@example.test', apiKey: 'test-only-key' };
@@ -14,7 +14,7 @@ test('branded emails retain usable action and fallback links, expiry guidance an
     expect(result.html).toContain('Family history, drawn together.');
     expect(result.html).toContain('src="cid:gedflow-logo@gedflow"');
     expect(result.attachments[0]).toMatchObject({ cid: 'gedflow-logo@gedflow', contentType: 'image/png', encoding: 'base64', contentDisposition: 'inline' });
-    expect(Buffer.from(result.attachments[0].content, 'base64').subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(Buffer.from(result.attachments[0]!.content, 'base64').subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     expect(result.html).toContain('Hello A &lt;script&gt;alert(1)&lt;/script&gt;,');
     expect(result.html).not.toContain('<script>');
     expect(result.html.match(/href="https:\/\/example.test\/auth\?token=test-only-token&amp;callbackURL=%2Faccount"/g)).toHaveLength(2);
@@ -30,9 +30,9 @@ test('branded emails retain usable action and fallback links, expiry guidance an
 });
 
 test('SMTP requires STARTTLS and authenticates with the mailbox credentials for both email flows', async () => {
-  let settings: SMTPTransport.Options | undefined;
+  let settings: SmtpOptions | undefined;
   const messages: { to: string; subject: string; text: string; html: string }[] = [];
-  const email = createAuthEmailOptions(smtpConfig, (async () => { throw new Error('HTTP must not be used'); }) as typeof fetch,
+  const email = createAuthEmailOptions(smtpConfig, async () => { throw new Error('HTTP must not be used'); },
     options => {
       settings = options;
       return { sendMail: async message => { messages.push(message); return { accepted: [message.to], rejected: [] }; } };
@@ -47,8 +47,8 @@ test('SMTP requires STARTTLS and authenticates with the mailbox credentials for 
   expect(messages).toHaveLength(2);
   expect(messages[0]).toMatchObject({ from: config.from, to: message.user.email });
   expect(messages[0]).toHaveProperty('attachments.0.cid', 'gedflow-logo@gedflow');
-  expect(messages[0].text).toContain(message.url);
-  expect(messages[1].subject).toContain('Reset');
+  expect(messages[0]!.text).toContain(message.url);
+  expect(messages[1]!.subject).toContain('Reset');
   expect(email.capabilities).toEqual({ emailVerification: true, passwordReset: true, emailChange: true, requireEmailVerification: false });
 });
 
@@ -111,10 +111,10 @@ test('verification and password-reset emails use the configured authenticated JS
   await email.options.emailVerification!.sendVerificationEmail!(message);
   await email.options.emailAndPassword.sendResetPassword!(message);
   expect(calls).toHaveLength(2);
-  expect(calls[0].url).toBe(config.endpoint);
-  expect(calls[0].init.headers).toMatchObject({ Authorization: 'Bearer test-only-key', 'Content-Type': 'application/json' });
-  expect(calls[0].init.redirect).toBe('error');
-  const body = JSON.parse(calls[0].init.body as string);
+  expect(calls[0]!.url).toBe(config.endpoint);
+  expect(calls[0]!.init.headers).toMatchObject({ Authorization: 'Bearer test-only-key', 'Content-Type': 'application/json' });
+  expect(calls[0]!.init.redirect).toBe('error');
+  const body = JSON.parse(calls[0]!.init.body as string);
   expect(body).toMatchObject({ from: config.from, to: message.user.email });
   expect(body.attachments[0]).toMatchObject({ cid: 'gedflow-logo@gedflow', contentType: 'image/png', encoding: 'base64' });
   expect(body.html).toContain('&lt;img');
@@ -122,7 +122,7 @@ test('verification and password-reset emails use the configured authenticated JS
   expect(body.html.match(/<img\b/g)).toHaveLength(1);
   expect(body.html).toContain('&amp;callbackURL');
   expect(body.text).toContain(message.url);
-  expect(JSON.parse(calls[1].init.body as string).subject).toContain('Reset');
+  expect(JSON.parse(calls[1]!.init.body as string).subject).toContain('Reset');
   expect(email.options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
   expect(email.capabilities.requireEmailVerification).toBe(true);
 });
@@ -131,7 +131,7 @@ test('provider failures and network errors are reported without leaking credenti
   const message = { user: { email: 'recipient@example.test' }, url: 'https://example.test/?token=secret-token' };
   for (const send of [async () => new Response('secret-token test-only-key', { status: 500 }),
     async () => { throw new Error('secret-token test-only-key'); }]) {
-    const email = createAuthEmailOptions(config, send as typeof fetch);
+    const email = createAuthEmailOptions(config, send);
     await expect(email.options.emailAndPassword.sendResetPassword!(message)).rejects.toThrow('Email delivery failed.');
   }
 });

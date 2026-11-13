@@ -1,3 +1,4 @@
+import { repairDemoPortrait } from './demo-portraits';
 import type { Data, Datum, GenealogyRelation } from "../types/data";
 import { normalizeGender } from "@gedflow/api/domain/gender";
 
@@ -60,7 +61,7 @@ export function normalizeChartData(input: unknown): Data {
 
     return {
       ...person,
-      data: { ...person.data, label: getDisplayName(person), birthday: person.data.birthday || birthEvent?.date || "" },
+      data: { ...repairDemoPortrait(person).data, label: getDisplayName(person), birthday: person.data.birthday || birthEvent?.date || "" },
     };
   });
 
@@ -88,6 +89,44 @@ export function normalizeChartData(input: unknown): Data {
 }
 
 const parentChildFamilyTypes = new Set(["parent-child", "birth", "adopted", "foster", "sealing"]);
+
+/** Remove the chosen edge from both view links and retained export metadata. */
+export function removePersonRelationship(data: Data, personId: string, kind: "parents" | "spouses" | "children", relatedId: string): Data {
+  const reciprocal = kind === "parents" ? "children" : kind === "children" ? "parents" : "spouses";
+  const detailType = { parents: "parent", children: "child", spouses: "spouse" };
+  const updated = data.map(person => {
+    const edgeKind = person.id === personId ? kind : reciprocal;
+    const otherId = person.id === personId ? relatedId : personId;
+    const endpoint = person.id === personId || person.id === relatedId;
+    const relations: GenealogyRelation[] | undefined = Array.isArray(person.data.relations) ? person.data.relations : undefined;
+    return {
+      ...person,
+      rels: endpoint ? { ...person.rels, [edgeKind]: person.rels[edgeKind].filter(id => id !== otherId) } : person.rels,
+      data: {
+        ...person.data,
+        ...(endpoint && Array.isArray(person.data.relationships) ? {
+          relationships: person.data.relationships.filter((detail: unknown) =>
+            !detail || typeof detail !== "object" || !("personId" in detail) || !("type" in detail)
+            || detail.personId !== otherId || detail.type !== detailType[edgeKind]),
+        } : {}),
+        ...(kind === "spouses" && relations ? {
+          relations: relations.flatMap(relation => {
+            if (!relation || typeof relation !== "object" || !Array.isArray(relation.personIds)
+              || relation.type !== "partner" || !relation.personIds.includes(personId) || !relation.personIds.includes(relatedId)) return [relation];
+            // Multi-person records describe all pairs. Keep every other pair.
+            const ids = [...new Set(relation.personIds)];
+            return ids.flatMap((left, index) => ids.slice(index + 1).flatMap(right =>
+              (left === personId && right === relatedId) || (left === relatedId && right === personId) ? [] : [{
+                ...relation, personIds: [left, right],
+                familyId: `${relation.familyId || "partner"}:edited:${[left, right].sort().join(":")}`,
+              }]));
+          }),
+        } : {}),
+      },
+    };
+  });
+  return normalizeChartData(kind === "spouses" ? updated : reconcileRemovedParentFamilyMetadata(data, updated, personId, relatedId));
+}
 
 /**
  * GEDCOM family records are retained as display metadata as well as flattened

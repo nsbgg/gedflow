@@ -16,11 +16,13 @@ import { Route as EditorRouteImport } from './routes/editor'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TwoFactorRouteImport } from './routes/two-factor'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
+import { Route as DocsAccountsRouteImport } from './routes/docs.accounts'
 import { Route as DocsEditorRouteImport } from './routes/docs.editor'
 import { Route as DocsFormatRouteImport } from './routes/docs.format'
 import { Route as DocsHistoryRouteImport } from './routes/docs.history'
 import { Route as DocsMcpRouteImport } from './routes/docs.mcp'
 import { Route as DocsSelfHostingRouteImport } from './routes/docs.self-hosting'
+import { Route as DocsSharingRouteImport } from './routes/docs.sharing'
 import { Route as AccountTreesTreeIdRouteImport } from './routes/account_.trees.$treeId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -58,6 +60,11 @@ const DocsIndexRoute = DocsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => DocsRoute,
 } as any)
+const DocsAccountsRoute = DocsAccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
+  getParentRoute: () => DocsRoute,
+} as any)
 const DocsEditorRoute = DocsEditorRouteImport.update({
   id: '/editor',
   path: '/editor',
@@ -83,6 +90,11 @@ const DocsSelfHostingRoute = DocsSelfHostingRouteImport.update({
   path: '/self-hosting',
   getParentRoute: () => DocsRoute,
 } as any)
+const DocsSharingRoute = DocsSharingRouteImport.update({
+  id: '/sharing',
+  path: '/sharing',
+  getParentRoute: () => DocsRoute,
+} as any)
 const AccountTreesTreeIdRoute = AccountTreesTreeIdRouteImport.update({
   id: '/account_/trees/$treeId',
   path: '/account/trees/$treeId',
@@ -96,11 +108,13 @@ export interface FileRoutesByFullPath {
   '/editor': typeof EditorRoute
   '/reset-password': typeof ResetPasswordRoute
   '/two-factor': typeof TwoFactorRoute
+  '/docs/accounts': typeof DocsAccountsRoute
   '/docs/editor': typeof DocsEditorRoute
   '/docs/format': typeof DocsFormatRoute
   '/docs/history': typeof DocsHistoryRoute
   '/docs/mcp': typeof DocsMcpRoute
   '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs/sharing': typeof DocsSharingRoute
   '/docs/': typeof DocsIndexRoute
   '/account/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
@@ -110,11 +124,13 @@ export interface FileRoutesByTo {
   '/editor': typeof EditorRoute
   '/reset-password': typeof ResetPasswordRoute
   '/two-factor': typeof TwoFactorRoute
+  '/docs/accounts': typeof DocsAccountsRoute
   '/docs/editor': typeof DocsEditorRoute
   '/docs/format': typeof DocsFormatRoute
   '/docs/history': typeof DocsHistoryRoute
   '/docs/mcp': typeof DocsMcpRoute
   '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs/sharing': typeof DocsSharingRoute
   '/docs': typeof DocsIndexRoute
   '/account/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
@@ -126,11 +142,13 @@ export interface FileRoutesById {
   '/editor': typeof EditorRoute
   '/reset-password': typeof ResetPasswordRoute
   '/two-factor': typeof TwoFactorRoute
+  '/docs/accounts': typeof DocsAccountsRoute
   '/docs/editor': typeof DocsEditorRoute
   '/docs/format': typeof DocsFormatRoute
   '/docs/history': typeof DocsHistoryRoute
   '/docs/mcp': typeof DocsMcpRoute
   '/docs/self-hosting': typeof DocsSelfHostingRoute
+  '/docs/sharing': typeof DocsSharingRoute
   '/docs/': typeof DocsIndexRoute
   '/account_/trees/$treeId': typeof AccountTreesTreeIdRoute
 }
@@ -143,11 +161,13 @@ export interface FileRouteTypes {
     | '/editor'
     | '/reset-password'
     | '/two-factor'
+    | '/docs/accounts'
     | '/docs/editor'
     | '/docs/format'
     | '/docs/history'
     | '/docs/mcp'
     | '/docs/self-hosting'
+    | '/docs/sharing'
     | '/docs/'
     | '/account/trees/$treeId'
   fileRoutesByTo: FileRoutesByTo
@@ -157,11 +177,13 @@ export interface FileRouteTypes {
     | '/editor'
     | '/reset-password'
     | '/two-factor'
+    | '/docs/accounts'
     | '/docs/editor'
     | '/docs/format'
     | '/docs/history'
     | '/docs/mcp'
     | '/docs/self-hosting'
+    | '/docs/sharing'
     | '/docs'
     | '/account/trees/$treeId'
   id:
@@ -172,11 +194,13 @@ export interface FileRouteTypes {
     | '/editor'
     | '/reset-password'
     | '/two-factor'
+    | '/docs/accounts'
     | '/docs/editor'
     | '/docs/format'
     | '/docs/history'
     | '/docs/mcp'
     | '/docs/self-hosting'
+    | '/docs/sharing'
     | '/docs/'
     | '/account_/trees/$treeId'
   fileRoutesById: FileRoutesById
@@ -242,6 +266,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsIndexRouteImport
       parentRoute: typeof DocsRoute
     }
+    '/docs/accounts': {
+      id: '/docs/accounts'
+      path: '/accounts'
+      fullPath: '/docs/accounts'
+      preLoaderRoute: typeof DocsAccountsRouteImport
+      parentRoute: typeof DocsRoute
+    }
     '/docs/editor': {
       id: '/docs/editor'
       path: '/editor'
@@ -277,6 +308,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsSelfHostingRouteImport
       parentRoute: typeof DocsRoute
     }
+    '/docs/sharing': {
+      id: '/docs/sharing'
+      path: '/sharing'
+      fullPath: '/docs/sharing'
+      preLoaderRoute: typeof DocsSharingRouteImport
+      parentRoute: typeof DocsRoute
+    }
     '/account_/trees/$treeId': {
       id: '/account_/trees/$treeId'
       path: '/account/trees/$treeId'
@@ -288,20 +326,24 @@ declare module '@tanstack/react-router' {
 }
 
 interface DocsRouteChildren {
+  DocsAccountsRoute: typeof DocsAccountsRoute
   DocsEditorRoute: typeof DocsEditorRoute
   DocsFormatRoute: typeof DocsFormatRoute
   DocsHistoryRoute: typeof DocsHistoryRoute
   DocsMcpRoute: typeof DocsMcpRoute
   DocsSelfHostingRoute: typeof DocsSelfHostingRoute
+  DocsSharingRoute: typeof DocsSharingRoute
   DocsIndexRoute: typeof DocsIndexRoute
 }
 
 const DocsRouteChildren: DocsRouteChildren = {
+  DocsAccountsRoute: DocsAccountsRoute,
   DocsEditorRoute: DocsEditorRoute,
   DocsFormatRoute: DocsFormatRoute,
   DocsHistoryRoute: DocsHistoryRoute,
   DocsMcpRoute: DocsMcpRoute,
   DocsSelfHostingRoute: DocsSelfHostingRoute,
+  DocsSharingRoute: DocsSharingRoute,
   DocsIndexRoute: DocsIndexRoute,
 }
 

@@ -156,9 +156,11 @@ export const findPathCrossingsTouching = (paths, focusPaths) =>
   findPathContacts(paths, { includeOverlaps: true, sameFamily: false,
     nearTolerance: NEAR_PATH_CONTACT_TOLERANCE, focusPaths });
 
+/** @returns {number} */
 export const countPathCrossings = paths => findPathContacts(paths, {
   includeOverlaps:true,sameFamily:false,nearTolerance:NEAR_PATH_CONTACT_TOLERANCE,countOnly:true,
 });
+/** @returns {number} */
 export const countPathCrossingsTouching = (paths, focusPaths) => findPathContacts(paths, {
   includeOverlaps:true,sameFamily:false,nearTolerance:NEAR_PATH_CONTACT_TOLERANCE,focusPaths,countOnly:true,
 });

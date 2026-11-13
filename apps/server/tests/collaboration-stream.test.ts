@@ -57,7 +57,7 @@ beforeAll(async () => {
     const invitation = await owner.caller.sharing.invite({ treeId, email: `${role === 'editor' ? 'live-editor' : 'live-viewer'}@example.test`, role });
     await target.caller.sharing.accept({ token: invitation.token });
   }
-  await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, '127.0.0.1', () => resolve()); server.once('error', reject); });
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
 afterAll(async () => { aborts.forEach(abort => abort.abort()); await new Promise<void>(resolve => server.close(() => resolve())); (db as any).$client.close(); });

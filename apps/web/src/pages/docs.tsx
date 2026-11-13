@@ -7,6 +7,8 @@ const pages = [
   ["File format", "/docs/format"],
   ["Editor", "/docs/editor"],
   ["History", "/docs/history"],
+  ["Accounts & security", "/docs/accounts"],
+  ["Sharing", "/docs/sharing"],
   ["MCP integration", "/docs/mcp"],
   ["Self-hosting", "/docs/self-hosting"],
 ] as const;
@@ -40,6 +42,8 @@ export function DocsHomePage() {
       <Link to="/docs/history"><span>03 / HISTORY</span><strong>Revisions and restore</strong><small>Review a change and return to an earlier state</small></Link>
       <Link to="/docs/mcp"><span>04 / INTEGRATIONS</span><strong>Connect an MCP client</strong><small>Private access to your saved family trees</small></Link>
       <Link to="/docs/self-hosting"><span>05 / DEPLOYMENT</span><strong>Self-host GedFlow</strong><small>Run the web app and API on your infrastructure</small></Link>
+      <Link to="/docs/accounts"><span>06 / ACCOUNT</span><strong>Accounts and security</strong><small>Sign-in, recovery, passkeys and your data</small></Link>
+      <Link to="/docs/sharing"><span>07 / COLLABORATION</span><strong>Share a private tree</strong><small>Invitations, roles and live editing</small></Link>
     </div>
     <p>GedFlow is a visual family-tree editor. You can explore a graph, edit people and relationships, and save or export your family data.</p>
     <Link className="docs-primary-link" to="/editor">Open the editor <span aria-hidden="true">↗</span></Link>
@@ -219,9 +223,10 @@ export function EditorDocsPage() {
 export function HistoryDocsPage() {
   return <DocsLayout title="Every important edit leaves a trail." intro="Tree history records person and relationship changes so you can review what changed and restore an earlier version.">
     <h2>Review revisions</h2><p>Open the History tab in the left sidebar to inspect recent changes and their basic details. The full history view includes the available revision details.</p>
-    <h2>Restore an earlier version</h2><p>Choose a revision and review its changes before confirming a restore. Restoring creates a new state from that revision so the intervening edits remain represented in the history.</p>
+    <h2>Undo a change or restore a version</h2><p>Choose a revision and review the preview before applying it. Undo this change reverses the selected change while preserving unrelated later edits; a conflicting later edit prevents the undo. Restore this version replaces the current tree with the selected snapshot, including replacing later edits. Both actions create a new revision and keep earlier history available.</p>
     <h2>Carry history between files</h2><p>When exporting a GedFlow file, turn on <strong>Save version history</strong> to include revisions and their before/after tree snapshots. This option is off by default. Importing a file with a valid history archive restores those revisions alongside the tree. GEDCOM does not support GedFlow revision history.</p>
     <h2>Guest and account data</h2><p>Guest trees and their history are stored in the browser. Signed-in accounts can keep trees with the account.</p>
+    <p>Owners and invited editors can inspect account tree history and apply authorized changes. Viewers cannot access full history. After a concurrent edit invalidates a preview, inspect the latest revision and request a new preview before retrying. See <Link to="/docs/sharing">Sharing and permissions</Link>.</p>
   </DocsLayout>;
 }
 
@@ -247,6 +252,48 @@ export function McpDocsPage() {
   </DocsLayout>;
 }
 
+export function AccountsDocsPage() {
+  return <DocsLayout title="Your account, your family records." intro="Save private trees, protect your sign-in and manage the data attached to your account.">
+    <h2>Create an account and save a tree</h2>
+    <p>Open Account from the editor or visit the account page, choose Create an account and complete the form. Sign in using your email or username and password. Guest trees remain separate browser data; save a tree to your account explicitly to keep it there. Clearing browser storage can remove guest trees, so export a portable copy when you need a backup.</p>
+    <h2>Email verification and recovery</h2>
+    <p>When your instance has email delivery enabled, use Account to resend verification and Forgot password to request a reset link. Verification may be required before sign-in, depending on the instance settings. Sharing invitations always require the recipient to verify their email. Reset links expire after one hour and work once; a successful reset revokes existing sessions. A changed email address becomes active only after confirmation.</p>
+    <h2>Passwords, authenticators and passkeys</h2>
+    <p>Under Account → Security, change your password with your current password. A successful change signs out other sessions. To enable two-factor authentication, confirm your password, scan the QR code with an authenticator app and enter its six-digit code. Save the recovery codes securely: each works once. Replacing recovery codes invalidates the old set.</p>
+    <p>Add a named passkey from Security to use a device PIN, biometrics or security key. Passkey sign-in is available on the account page and editor popup; it replaces the password and authenticator-code sign-in sequence. It requires a supported authenticator and HTTPS or localhost. A passkey registered on localhost does not work on a different production hostname.</p>
+    <h2>Export or delete your account</h2>
+    <p>Account → Your data offers Export account after password confirmation. The download contains owned trees, history and account metadata, but excludes passwords, secret tokens and authenticator credentials. Shared trees owned by others and browser guest trees are excluded. Keep the archive private. It cannot be imported as a tree or restored as an account; use Export GedFlow in the editor for an importable single-tree file.</p>
+    <p>Delete account requires your current password and the confirmation text DELETE. It permanently removes the account and its owned trees, sessions and credentials. Other owners’ trees and browser guest data remain. There is no undo; downloaded files and separately retained backups are not erased.</p>
+    <p>For collaboration, see <Link to="/docs/sharing">Sharing</Link>. Instance operators can configure delivery and authentication in <Link to="/docs/self-hosting">Self-hosting</Link>.</p>
+  </DocsLayout>;
+}
+
+export function SharingDocsPage() {
+  return <DocsLayout title="Invite people to a private tree." intro="Owners control invitations and access. Each role determines which records a collaborator can read or change.">
+    <h2>Invite and accept</h2>
+    <ol className="docs-steps">
+      <li>Open Account → tree details → Sharing as the owner.</li>
+      <li>Enter the recipient’s email address, choose Viewer or Editor and create an invitation.</li>
+      <li>Copy and send the link yourself. GedFlow does not send an invitation email automatically.</li>
+      <li>The recipient signs in with that email, verifies it, opens the link and explicitly accepts. After two-factor sign-in, reopen the invitation link.</li>
+    </ol>
+    <p>Links expire after seven days and work once. A replacement invitation invalidates the previous pending link for the address. Knowing a link alone does not grant access.</p>
+    <h2>Choose the right role</h2>
+    <div className="docs-table-wrap"><table className="docs-field-table"><thead><tr><th>Role</th><th>Access</th></tr></thead><tbody>
+      <tr><th scope="row">Owner</th><td>All records, editing, history, sharing controls and whole-tree deletion.</td></tr>
+      <tr><th scope="row">Editor</th><td>All records, including living people, editing, history and downloadable copies. Cannot manage sharing or delete the whole tree.</td></tr>
+      <tr><th scope="row">Viewer</th><td>Read-only graph of deceased people. Living people and unknown life status are omitted, as are photos, notes, custom metadata and full history. Relationships to hidden people are omitted too.</td></tr>
+    </tbody></table></div>
+    <p>Choose Viewer unless full access is intended. Editors are trusted collaborators who can keep downloaded copies. Viewer privacy filtering happens on the server, including tree downloads.</p>
+    <h2>Edit together</h2>
+    <p>Connected collaborators receive revision and presence updates. Selecting a person reserves them for editing; other collaborators can inspect that person but cannot change them while reserved. Disconnecting releases a reservation, and missed heartbeats expire it after 30 seconds. Editing is disabled while offline.</p>
+    <p>Overlapping edits may produce a conflict instead of overwriting someone else’s work. Keep your local draft, inspect the current records and retry against the latest version. Editors can review changes in <Link to="/docs/history">History</Link>.</p>
+    <h2>Change or remove access</h2>
+    <p>The owner can change roles, revoke pending invitations or remove accepted access in Sharing. Changes are checked on subsequent requests and connected clients refresh their authorized view. Previously visible or downloaded data cannot be recalled. The owner cannot transfer ownership through these controls.</p>
+    <p>Live collaboration currently requires one API process. See <Link to="/docs/self-hosting">Self-hosting</Link> for streaming proxy and deployment requirements.</p>
+  </DocsLayout>;
+}
+
 export function SelfHostingDocsPage() {
   return <DocsLayout title="Host GedFlow on your infrastructure." intro="The public source repository contains the web app, API server, and database packages. You can run your own instance and manage its hosting and data store.">
     <h2>Get the source</h2>
@@ -254,9 +301,16 @@ export function SelfHostingDocsPage() {
     <pre className="docs-code"><code>{`git clone https://github.com/nsbgg/gedflow.git
 cd gedflow
 bun install`}</code></pre>
+    <h2>First local start</h2>
+    <p>Use Bun 1.3.11. Before starting, copy <code>apps/server/.env.example</code> to <code>apps/server/.env</code> and <code>apps/web/.env.example</code> to <code>apps/web/.env</code>. Replace <code>BETTER_AUTH_SECRET</code> with a unique random secret of at least 32 characters. Keep environment files and runtime databases out of Git.</p>
+    <p>The development defaults are web <code>http://localhost:3001</code> and API <code>http://localhost:3000</code>. Run <code>bun run dev</code> from the repository root. The backend creates the schema for a missing or empty local file database before accepting requests. A separate database server is unnecessary for the default <code>file:</code> connection.</p>
     <h2>Configure your deployment</h2>
     <p>Deploy the web app and API server, configure the API database and authentication URL, then set the web app’s <code>VITE_SERVER_URL</code> to the public API origin. Use HTTPS for public deployments and keep database and authentication secrets on the server.</p>
-    <p>Apply the database schema or migrations before opening the instance to users. The repository README documents local development setup; deployment providers may require their own build and process configuration.</p>
+    <p>Set <code>BETTER_AUTH_URL</code> to the public API origin and <code>CORS_ORIGIN</code> to the exact web origin. Keep <code>BETTER_AUTH_SECRET</code> stable and private. <code>VITE_SERVER_URL</code> is public and embedded at build time; rebuild the web app when changing it.</p>
+    <h2>Build, migrate and serve</h2>
+    <p>Stop API writes and back up existing data before running <code>bun run db:migrate</code>. Existing databases and remote connections are not automatically upgraded. A schema-only <code>db:push</code> does not perform migration data backfills. If the installation previously used schema push, reconcile its schema and migration journal on a backup first.</p>
+    <p>Run <code>bun run check-types</code> and <code>bun run build</code> from the repository root. Start the built API with <code>bun run start</code> from <code>apps/server</code> under a process manager. Keep its workspace dependencies and migration assets available. Serve <code>apps/web/dist</code> with a static server and an <code>index.html</code> fallback for routes such as <code>/editor</code> and <code>/docs/sharing</code>. The API port defaults to 3000 and can be set with <code>PORT</code>.</p>
+    <p>Use a consistent working directory and an absolute local database URL in deployments so API and migration commands target the same file. Deploy one API process: presence and editing reservations are held in memory. Forward <code>/collaboration/*</code> with proxy buffering disabled and a long read timeout. Layout worker threads do not count as separate API processes.</p>
     <h2>Account email delivery</h2>
     <p>Choose SMTP or an HTTP delivery endpoint to send verification emails, password resets, and confirmed email changes. Credentials belong in the API server environment.</p>
     <h3>SMTP with Plesk</h3>
@@ -276,6 +330,10 @@ GEDFLOW_SMTP_PASSWORD="replace-with-your-mailbox-password"`}</code></pre>
     <p>Account security includes password changes, authenticator-based two-factor authentication with recovery codes, and passkeys. Apply the new authentication migrations before starting the updated API. Passkeys use the web origin configured in <code>CORS_ORIGIN</code> and require HTTPS or localhost. Keep <code>BETTER_AUTH_SECRET</code> stable because it protects authenticator secrets and recovery codes. The repository guide <code>docs/account-security.md</code> covers setup and deployment.</p>
     <h2>Use MCP on your instance</h2>
     <p>Each instance exposes MCP at <code>/mcp</code> on its API server. Create account-scoped tokens in <strong>Account → MCP connections</strong>. See the <Link to="/docs/mcp">MCP connection guide</Link> for client setup and token permissions.</p>
+    <h2>Backups and release checks</h2>
+    <p>Stop the API before copying a local SQLite database and preserve any associated WAL/SHM files consistently, or use SQLite backup tooling. For hosted databases, use provider snapshots. Keep encrypted backups and the stable authentication secret outside Git and the web root. Test restoration in an isolated environment with outbound email disabled. An account archive is not a database backup.</p>
+    <p>Before release, run <code>bun run test:backend</code>, <code>bun run test:layout</code>, <code>bun run test:storage</code> and <code>bun test apps/web/domain-tests</code>, plus the build and type checks. Backend integration tests need the provided runner to isolate their databases. Optional skipped tests do not verify their features.</p>
+    <p>Then check sign-up/sign-in, a synthetic tree import/export, edits, history, invitations, Viewer privacy and access revocation. Verify email and browser passkeys separately. For authentication failures, check API reachability, origins, cookies and verification settings; for deep-link 404s, check the SPA fallback; for collaboration disconnects, check streaming and process count.</p>
     <p>GedFlow is open source and self-hostable. Review the repository’s license and notices when deploying or modifying the software.</p>
   </DocsLayout>;
 }

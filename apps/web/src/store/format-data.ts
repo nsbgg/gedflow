@@ -1,4 +1,4 @@
-import { Data, Datum } from "../types/data"
+import type { Data, Datum } from "../types/data"
 
 export interface LegacyDatum extends Omit<Datum, 'rels'> {
   rels: {

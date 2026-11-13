@@ -1,4 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { z } from 'zod';
+
+const userResult = z.object({ user: z.object({ id: z.string(), email: z.string(), emailVerified: z.boolean(), twoFactorEnabled: z.boolean().optional() }) });
+const challengeResult = z.object({ twoFactorRedirect: z.boolean().optional() });
+const codesResult = z.object({ backupCodes: z.array(z.string()) });
+const setupResult = codesResult.extend({ totpURI: z.string() });
+const passkeyResult = z.object({ challenge: z.string(), rp: z.object({ id: z.string() }).optional(), authenticatorSelection: z.object({ userVerification: z.string() }).optional(), userVerification: z.string().optional() });
+
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -55,7 +63,7 @@ async function securityUser(emailAddress: string, usernameValue: string) {
   await auth.handler(new Request(link()));
   const login = await request('/sign-in/email', { email: emailAddress, password });
   expect(login.status).toBe(200);
-  return { password, cookie: cookie(login), user: (await login.json()).user };
+  return { password, cookie: cookie(login), user: userResult.parse(await login.json()).user };
 }
 
 function totp(uri: string) {
@@ -65,14 +73,14 @@ function totp(uri: string) {
   const secret = Buffer.from((bits.match(/.{8}/g) || []).map(value => parseInt(value, 2)));
   const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
   const digest = createHmac('sha1', secret).update(counter).digest();
-  return ((digest.readUInt32BE(digest[digest.length - 1] & 15) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
+  return ((digest.readUInt32BE(digest[digest.length - 1]! & 15) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
 
 test('verification, password reset, session revocation and email changes use real Better Auth tokens', async () => {
   const signup = await request('/sign-up/email', { name: 'Example User', username: 'example_user', email: 'person@example.test', password: 'original-password-123', callbackURL: 'http://localhost:3001/account' });
   expect(signup.status).toBe(200);
   expect(sent).toHaveLength(1);
-  expect(sent[0].to).toBe('person@example.test');
+  expect(sent[0]!.to).toBe('person@example.test');
   expect((await request('/sign-in/email', { email: 'person@example.test', password: 'original-password-123' })).status).toBe(403);
   expect((await request('/sign-in/username', { username: 'example_user', password: 'original-password-123' })).status).toBe(403);
   expect((await auth.handler(new Request(link()))).status).toBe(302);
@@ -80,7 +88,7 @@ test('verification, password reset, session revocation and email changes use rea
   expect(login.status).toBe(200);
   expect((await request('/sign-in/username', { username: 'example_user', password: 'original-password-123' })).status).toBe(200);
   const oldCookie = cookie(login);
-  expect((await (await request('/get-session', undefined, oldCookie)).json()).user.emailVerified).toBe(true);
+  expect(userResult.parse(await (await request('/get-session', undefined, oldCookie)).json()).user.emailVerified).toBe(true);
 
   const reset = await request('/request-password-reset', { email: 'person@example.test', redirectTo: 'http://localhost:3001/reset-password' });
   expect(reset.status).toBe(200);
@@ -113,11 +121,11 @@ test('verification, password reset, session revocation and email changes use rea
   expect(change.status).toBe(200);
   expect(sent.at(-1)!.to).toBe('changed@example.test');
   const unchanged = await client.execute('SELECT email FROM user');
-  expect(unchanged.rows[0].email).toBe('person@example.test');
+  expect(unchanged.rows[0]!.email).toBe('person@example.test');
   expect((await auth.handler(new Request(link()))).status).toBe(302);
   const updated = await client.execute('SELECT email, email_verified FROM user');
-  expect(updated.rows[0].email).toBe('changed@example.test');
-  expect(updated.rows[0].email_verified).toBe(1);
+  expect(updated.rows[0]!.email).toBe('changed@example.test');
+  expect(updated.rows[0]!.email_verified).toBe(1);
 });
 
 test('password changes require the current password and revoke other sessions', async () => {
@@ -135,29 +143,29 @@ test('TOTP enrollment, challenged email/username sign-in and single-use recovery
   expect((await request('/two-factor/enable', { password: 'wrong' }, person.cookie)).status).toBe(400);
   const setup = await request('/two-factor/enable', { password: person.password }, person.cookie);
   expect(setup.status).toBe(200);
-  const { totpURI, backupCodes } = await setup.json();
+  const { totpURI, backupCodes } = setupResult.parse(await setup.json());
   expect(backupCodes.length).toBeGreaterThan(0);
-  expect((await (await request('/get-session', undefined, person.cookie)).json()).user.twoFactorEnabled).toBe(false);
+  expect(userResult.parse(await (await request('/get-session', undefined, person.cookie)).json()).user.twoFactorEnabled).toBe(false);
   const stored = await client.execute({ sql: 'SELECT secret, backup_codes FROM two_factor WHERE user_id = ?', args: [person.user.id] });
-  expect(stored.rows[0].secret).not.toBe(new URL(totpURI).searchParams.get('secret'));
-  expect(String(stored.rows[0].backup_codes)).not.toContain(backupCodes[0]);
+  expect(stored.rows[0]!.secret).not.toBe(new URL(totpURI).searchParams.get('secret'));
+  expect(String(stored.rows[0]!.backup_codes)).not.toContain(backupCodes[0]);
   expect((await request('/two-factor/verify-totp', { code: 'invalid' }, person.cookie)).status).not.toBe(200);
   const enabled = await request('/two-factor/verify-totp', { code: totp(totpURI) }, person.cookie);
   expect(enabled.status).toBe(200);
   let activeCookie = cookie(enabled) || person.cookie;
-  expect((await (await request('/get-session', undefined, activeCookie)).json()).user.twoFactorEnabled).toBe(true);
+  expect(userResult.parse(await (await request('/get-session', undefined, activeCookie)).json()).user.twoFactorEnabled).toBe(true);
   expect((await request('/two-factor/verify-totp', { code: totp(totpURI) })).status).toBe(401);
   const login = await request('/sign-in/email', { email: person.user.email, password: person.password });
-  expect((await login.clone().json()).twoFactorRedirect).toBe(true);
+  expect(challengeResult.parse(await login.clone().json()).twoFactorRedirect).toBe(true);
   expect(await (await request('/get-session', undefined, cookie(login))).json()).toBeNull();
   expect((await request('/two-factor/verify-totp', { code: 'invalid' }, cookie(login))).status).not.toBe(200);
   const completed = await request('/two-factor/verify-totp', { code: totp(totpURI) }, cookie(login));
   expect(completed.status).toBe(200);
   activeCookie = cookie(completed);
-  expect((await (await request('/get-session', undefined, activeCookie)).json()).user.id).toBe(person.user.id);
+  expect(userResult.parse(await (await request('/get-session', undefined, activeCookie)).json()).user.id).toBe(person.user.id);
   expect((await request('/two-factor/verify-totp', { code: totp(totpURI) }, cookie(login))).status).toBe(401);
   const usernameLogin = await request('/sign-in/username', { username: 'twofactor_test', password: person.password });
-  expect((await usernameLogin.clone().json()).twoFactorRedirect).toBe(true);
+  expect(challengeResult.parse(await usernameLogin.clone().json()).twoFactorRedirect).toBe(true);
   const recovered = await request('/two-factor/verify-backup-code', { code: backupCodes[0] }, cookie(usernameLogin));
   expect(recovered.status).toBe(200);
   const reuseLogin = await request('/sign-in/email', { email: person.user.email, password: person.password });
@@ -166,11 +174,11 @@ test('TOTP enrollment, challenged email/username sign-in and single-use recovery
   expect((await request('/two-factor/generate-backup-codes', { password: 'wrong' }, activeCookie)).status).toBe(400);
   const replacement = await request('/two-factor/generate-backup-codes', { password: person.password }, activeCookie);
   expect(replacement.status).toBe(200);
-  expect((await replacement.json()).backupCodes).not.toContain(backupCodes[1]);
+  expect(codesResult.parse(await replacement.json()).backupCodes).not.toContain(backupCodes[1]);
   expect((await request('/two-factor/disable', { password: 'wrong' }, activeCookie)).status).toBe(400);
   expect((await request('/two-factor/disable', { password: person.password }, activeCookie)).status).toBe(200);
   const noChallenge = await request('/sign-in/email', { email: person.user.email, password: person.password });
-  expect((await noChallenge.json()).twoFactorRedirect).toBeUndefined();
+  expect(challengeResult.parse(await noChallenge.json()).twoFactorRedirect).toBeUndefined();
 });
 
 test('passkey options bind to the web origin and credentials are private to their account', async () => {
@@ -179,12 +187,12 @@ test('passkey options bind to the web origin and credentials are private to thei
   expect((await request('/passkey/generate-register-options')).status).toBe(401);
   const options = await request('/passkey/generate-register-options', undefined, owner.cookie);
   expect(options.status).toBe(200);
-  const generated = await options.json();
-  expect(generated.rp.id).toBe('localhost');
-  expect(generated.authenticatorSelection.userVerification).toBe('required');
+  const generated = passkeyResult.parse(await options.json());
+  expect(generated.rp!.id).toBe('localhost');
+  expect(generated.authenticatorSelection!.userVerification).toBe('required');
   expect((await request('/passkey/verify-authentication', { response: {} })).status).not.toBe(200);
   await client.execute({ sql: 'INSERT INTO passkey (id, name, public_key, user_id, credential_id, counter, device_type, backed_up) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: ['test-key', 'Test device', 'test-only-public-key', owner.user.id, 'test-credential-id', 0, 'singleDevice', 0] });
-  expect((await (await request('/passkey/list-user-passkeys', undefined, owner.cookie)).json()).length).toBe(1);
+  expect(z.array(z.object({ id: z.string() })).parse(await (await request('/passkey/list-user-passkeys', undefined, owner.cookie)).json()).length).toBe(1);
   expect(await (await request('/passkey/list-user-passkeys', undefined, other.cookie)).json()).toEqual([]);
   expect((await request('/passkey/delete-passkey', { id: 'test-key' }, other.cookie)).status).toBe(401);
   expect((await request('/passkey/update-passkey', { id: 'test-key', name: 'Stolen' }, other.cookie)).status).toBe(401);
@@ -268,7 +276,7 @@ test('passkeys reject registration and signed assertions without user verificati
   for (const verified of [false, true]) {
     const options = await request('/passkey/generate-register-options', undefined, owner.cookie);
     expect(options.status).toBe(200);
-    const generated = await options.json();
+    const generated = passkeyResult.parse(await options.json());
     const data = clientData('webauthn.create', generated.challenge);
     const authData = Buffer.concat([rpHash, Buffer.from([verified ? 0x45 : 0x41]), Buffer.alloc(4), Buffer.alloc(16), Buffer.from([0, id.length]), id, cose]);
     const attestation = cbor(new Map<any, any>([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
@@ -280,7 +288,7 @@ test('passkeys reject registration and signed assertions without user verificati
   }
   for (const verified of [false, true]) {
     const options = await request('/passkey/generate-authenticate-options');
-    const generated = await options.json();
+    const generated = passkeyResult.parse(await options.json());
     expect(generated.userVerification).toBe('required');
     const data = clientData('webauthn.get', generated.challenge);
     const authData = Buffer.concat([rpHash, Buffer.from([verified ? 0x05 : 0x01]), Buffer.from([0, 0, 0, 1])]);

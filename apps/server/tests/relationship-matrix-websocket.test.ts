@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openLiveLayoutSocket } from './helpers/live-layout';
 import { findCardPathCollisions } from '../../web/src/layout/family-graph-engine/route-optimization.mjs';
 
 const person = (id: string) => ({ id, data: { name: `Example ${id}`, gender: 'U' },
@@ -17,8 +18,8 @@ function connect(data: People, a: string, b: string, kind: Relation) {
 
 async function layout(data: People, previous?: { data: People; tree: any }) {
   const requestId = crypto.randomUUID();
+  const socket = await openLiveLayoutSocket();
   return new Promise<any>((resolve, reject) => {
-    const socket = new WebSocket(process.env.GEDFLOW_TEST_LAYOUT_URL || 'ws://localhost:3000/layout');
     const timer = setTimeout(() => { socket.close(); reject(new Error('layout timeout')); }, 15000);
     const tree: any = { nodes: [], links: [] };
     socket.onopen = () => socket.send(JSON.stringify({ type: 'layout', requestId, data, previous,
