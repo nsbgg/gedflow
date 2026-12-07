@@ -47,9 +47,7 @@ export function calculateLayoutRemotely(input: LayoutInput): Promise<LayoutRespo
     let settled = false;
     let assembly: ResultAssembly | null = null;
     let importChoice: ImportChoiceResponse | null = null;
-    const timeout = window.setTimeout(() => finish(new Error("The layout service took too long to respond")), 15 * 60_000);
     const cleanup = () => {
-      window.clearTimeout(timeout);
       input.signal?.removeEventListener("abort", onAbort);
       socket.onopen = null;
       socket.onmessage = null;

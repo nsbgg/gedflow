@@ -18,7 +18,7 @@ type HttpServer = {
 const maxPayload = Number(process.env.GEDFLOW_LAYOUT_MAX_BYTES) || 50 * 1024 * 1024;
 const maxConnections = Number(process.env.GEDFLOW_LAYOUT_MAX_CONNECTIONS) || 4;
 const allowedOrigin = process.env.GEDFLOW_WEB_ORIGIN || process.env.CORS_ORIGIN;
-export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { idleMs?: number; uploadMs?: number; jobMs?: number; clientAddress?: (request: any) => string } = {}) {
+export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { idleMs?: number; uploadMs?: number; heartbeatMs?: number; clientAddress?: (request: any) => string } = {}) {
     let activeConnections = 0;
     const peers = new Map<string, { active: number; attempts: number; expires: number }>();
     const server = new WebSocketServer({ noServer: true, maxPayload });
@@ -55,7 +55,23 @@ export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { i
     server.on("connection", (socket: any, request: any) => {
         const peer = peers.get(options.clientAddress?.(request) || request.socket?.remoteAddress || "unknown");
         let deadline: ReturnType<typeof setTimeout>;
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        let awaitingPong = false;
         const expireAfter = (ms: number) => { clearTimeout(deadline); deadline = setTimeout(() => socket.terminate(), ms); deadline.unref?.(); };
+        const startCalculation = () => {
+            clearTimeout(deadline);
+            clearInterval(heartbeat);
+            awaitingPong = false;
+            // Keep proxies connected during silent computation; cancel only
+            // when the consumer disconnects or stops answering heartbeats.
+            heartbeat = setInterval(() => {
+                if (awaitingPong || socket.readyState !== 1) { releaseConnection(); socket.terminate(); return; }
+                awaitingPong = true;
+                socket.ping();
+            }, options.heartbeatMs ?? 25_000);
+            heartbeat.unref?.();
+        };
+        socket.on('pong', () => { awaitingPong = false; });
         expireAfter(options.idleMs ?? 15_000);
         let awaitingGedcom: {
             requestId: string;
@@ -68,13 +84,17 @@ export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { i
         const send = (message: Record<string, unknown>) => {
             if (socket.readyState !== 1) return;
             socket.send(JSON.stringify(message));
-            if (message.type === "complete" || message.type === "error") expireAfter(options.idleMs ?? 15_000);
+            if (message.type === "complete" || message.type === "error") {
+                clearInterval(heartbeat);
+                expireAfter(options.idleMs ?? 15_000);
+            }
         };
         const releaseConnection = () => {
             if (connectionReleased)
                 return;
             connectionReleased = true;
             clearTimeout(deadline);
+            clearInterval(heartbeat);
             if (peer) peer.active = Math.max(0, peer.active - 1);
             activeConnections = Math.max(0, activeConnections - 1);
             unsubscribe?.();
@@ -82,12 +102,12 @@ export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { i
         socket.on("message", (raw: any, isBinary: boolean) => {
             if (isBinary) {
                 if (!awaitingGedcom) {
-                    socket.send(JSON.stringify({ type: "error", requestId: activeRequestId, message: "Unexpected family file data" }));
+                    send({ type: "error", requestId: activeRequestId, message: "Unexpected family file data" });
                     return;
                 }
                 const pending = awaitingGedcom;
                 awaitingGedcom = undefined;
-                expireAfter(options.jobMs ?? 120_000);
+                startCalculation();
                 const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
                 try {
                     unsubscribe = pool.subscribe({ type: "gedcom", text: new TextDecoder().decode(bytes), options: pending.options, importLimits: pending.importLimits }, pending.requestId, send);
@@ -116,7 +136,7 @@ export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { i
                     if (!requestId || !isLayoutOptions(payload.options) || !isLayoutData(payload.data))
                         throw new Error("Invalid layout request");
                     activeRequestId = requestId;
-                    expireAfter(options.jobMs ?? 120_000);
+                    startCalculation();
                     const previous = payload.previous && typeof payload.previous === 'object'
                         ? payload.previous as Record<string, unknown> : undefined;
                     if (previous && (!isLayoutData(previous.data) || !isLayoutTree(previous.tree)))
@@ -129,7 +149,7 @@ export function attachLayoutWebSocketServer(httpServer: HttpServer, options: { i
                     throw new Error("Unknown layout request");
             }
             catch (error) {
-                socket.send(JSON.stringify({ type: "error", requestId, message: error instanceof Error ? error.message : "Invalid request" }));
+                send({ type: "error", requestId, message: error instanceof Error ? error.message : "Invalid request" });
             }
         });
         socket.on("close", releaseConnection);

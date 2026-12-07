@@ -754,7 +754,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       await requestAndRenderLayout(data, mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth, "inherit");
     } catch (layoutError) {
       console.error("Forced layout refresh failed", layoutError);
-      showToast("error", "The layout could not be refreshed");
+      showToast("error", `The layout could not be refreshed${layoutError instanceof Error ? `: ${layoutError.message}` : ""}`);
     } finally { bypassSharedLayoutRef.current = false; finishGraphUpdate(); }
   }
 

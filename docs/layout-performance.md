@@ -36,6 +36,14 @@ Force layout refresh bypasses cached positioning. All graph calculations run
 on backend workers; the browser only supplies the current quality bound and
 renders the result.
 
+Layout calculations have no fixed response deadline. Large detailed graphs can
+take more than two minutes. While a job runs or waits in the worker queue, the
+server sends WebSocket ping frames every 25 seconds to keep proxies connected.
+A missing pong releases the connection and cancels work with no remaining
+subscribers. Idle connections and incomplete uploads still have deadlines;
+worker and connection limits still bound concurrent work. The browser cancels
+superseded requests explicitly rather than timing out an active calculation.
+
 ## Native contact counting
 
 `apps/server/src/native/route-crossings.c` is compiled once per worker by Bun's
