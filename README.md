@@ -74,6 +74,8 @@ The application includes guides at `/docs`, with dedicated pages for the file fo
 - [Accounts, security and passkeys](docs/account-security.md)
 - [Account archives and permanent deletion](docs/account-data.md)
 - [Sharing, permissions and live collaboration](docs/tree-sharing.md)
+- [Relationships, path designs and person details](docs/relationships.md)
+- [Tree statistics](docs/statistics.md)
 - [Email verification and recovery delivery](docs/email.md)
 - [Revision history and storage maintenance](docs/tree-history.md)
 - [MCP setup and tools](docs/mcp.md)

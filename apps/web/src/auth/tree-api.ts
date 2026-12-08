@@ -1,5 +1,6 @@
 import type { Data } from "../types/data";
 import { createGedflowJson } from "../utils/gedflow-json";
+import { readRelationshipTypeDefinitions, type RelationshipTypeDefinition } from '../utils/relationship-type-definitions';
 import { applyGuestHistory, exportGuestHistory, getGuestHistory, listGuestHistory, previewGuestHistory } from "../storage/guest-history";
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || "http://localhost:3000";
 type TrpcResponse<T> = {
@@ -53,13 +54,15 @@ async function callTreeApi<T>(procedure: "create" | "get" | "update" | "delete" 
     return result;
 }
 const treeRevisions = new Map<string, number>();
+const treeRelationshipTypes = new Map<string, RelationshipTypeDefinition[]>();
 export const knownTreeRevision = (id: string) => treeRevisions.get(id);
-export async function createAccountTree(title: string, data: Data) {
+export async function createAccountTree(title: string, data: Data, relationshipTypes: RelationshipTypeDefinition[] = []) {
     const created = await callTreeApi<{
         id: string;
         revision: number;
-    }>("create", { title, sourceFormat: "native", data: createGedflowJson(data) });
+    }>("create", { title, sourceFormat: "native", data: createGedflowJson(data, { relationshipTypes }) });
     treeRevisions.set(created.id, created.revision);
+    treeRelationshipTypes.set(created.id, structuredClone(relationshipTypes));
     return created;
 }
 export type AccountTree = {
@@ -80,21 +83,26 @@ export type AccountTreeDocument = {
     data: unknown;
     revision: number;
 };
-export async function getAccountTree(id: string) {
+export async function getAccountTree(id: string, isCurrent = () => true) {
+    if (!isCurrent()) return undefined;
     const tree = await callTreeApi<AccountTreeDocument | null>("get", { id });
-    if (tree)
+    if (!isCurrent()) return undefined;
+    if (tree) {
         treeRevisions.set(tree.id, tree.revision);
+        treeRelationshipTypes.set(tree.id, readRelationshipTypeDefinitions(tree.data));
+    }
     return tree;
 }
-export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" | "create_person" | "delete_person" = "update_tree") {
+export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" | "create_person" | "delete_person" = "update_tree", relationshipTypes = treeRelationshipTypes.get(id)) {
     const expectedRevision = treeRevisions.get(id);
     if (expectedRevision === undefined)
         throw new Error("Reload this tree before saving changes");
     const result = await callTreeApi<{
         updated: boolean;
         revision: number;
-    }>("update", { id, expectedRevision, ...(title ? { title } : {}), operation, data: createGedflowJson(data) });
+    }>("update", { id, expectedRevision, ...(title ? { title } : {}), operation, data: createGedflowJson(data, { relationshipTypes }) });
     treeRevisions.set(id, result.revision);
+    if (relationshipTypes !== undefined) treeRelationshipTypes.set(id, structuredClone(relationshipTypes));
     return result;
 }
 export function deleteAccountTree(id: string) {

@@ -1,0 +1,43 @@
+.relationship-editor { display: grid; gap: 1rem; min-width: 0; }
+.relationship-fact h4 { margin: 0; font-size: 1rem; }
+.relationship-fact p { margin: .5rem 0; overflow-wrap: anywhere; }
+.relationship-fact-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.relationship-participants { display: grid; min-width: 0; padding: .6rem; gap: .6rem; border: 1px solid #ffffff24; border-radius: .4rem; }
+.relationship-participant { display: flex; gap: .5rem; min-width: 0; }
+.relationship-participant > :first-child { min-width: 0; flex: 1; }
+.relationship-editor .extra-person-remove { border: 0; background: transparent; color: #f0adad; cursor: pointer; font: inherit; }
+.relationship-editor button:focus-visible { outline: 2px solid #b7db84; outline-offset: 3px; }
+.relationship-confirm { display: grid; gap: .75rem; margin: .25rem 0; padding: 1rem; border: 1px solid #a85850; border-radius: 10px; background: #352321; box-shadow: inset 3px 0 #e58b80; }
+.relationship-confirm-heading { display: flex; align-items: center; gap: .6rem; color: #ffb4aa; }
+.relationship-confirm-heading svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.relationship-confirm-heading h4 { margin: 0; font-size: .95rem; }
+.relationship-confirm p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.relationship-confirm .relationship-confirm-note { font-size: .8rem; color: #d3b8b2; }
+.relationship-confirm-actions { display: flex; flex-wrap: wrap; gap: .6rem; padding-top: .25rem; }
+.person-editor-panel .relationship-confirm-actions button { min-height: 44px; flex: 1 1 auto; }
+.person-editor-panel .relationship-confirm-actions .relationship-confirm-remove { color: #fff3f0; border-color: #c86a60; background: #9e3f36; }
+.person-editor-panel .relationship-confirm-actions .relationship-confirm-remove:hover:not(:disabled) { background: #b94a40; border-color: #eb9488; }
+.relationship-confirm:focus { outline: 2px solid #f1a095; outline-offset: 3px; }
+.relationship-edit-form { display: grid; gap: .8rem; }
+.relationship-create { display: grid; gap: .75rem; }
+.relationship-first-person { display: grid; gap: .5rem; padding: .8rem; background: var(--gf-ground, #151715); border: 1px solid var(--gf-line, #3d483d); border-radius: 8px; }
+.relationship-first-person > div { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.relationship-first-person svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.relationship-first-person strong { overflow-wrap: anywhere; }
+.relationship-person-caption, .relationship-role-label { font-size: .75rem; color: var(--gf-muted, #a5afa4); }
+.person-editor-panel .relationship-swap-roles { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; margin: .25rem 0 .75rem; min-height: 44px; }
+.relationship-swap-roles svg { width: 16px; height: 16px; }
+.person-editor-panel .relationship-typed-item { grid-template-columns: 1.1rem minmax(0, 1fr); align-items: start; padding: 10px 8px; }
+.relationship-typed-item > svg { margin-top: 3px; }
+.relationship-person-content { min-width: 0; }
+.relationship-person-name { display: block; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.relationship-row-fact { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 4px; }
+.relationship-row-fact + .relationship-row-fact { margin-top: 6px; border-top: 1px solid var(--gf-line, #3d483d); }
+.relationship-row-fact > span:first-child { min-width: 0; }
+.relationship-row-fact small { display: block; font-size: 12px; color: var(--gf-muted, #a5afa4); line-height: 1.5; overflow-wrap: anywhere; }
+.relationship-row-fact .relationship-row-dates { font-size: 11px; }
+.relationship-row-actions { display: flex; flex: 0 0 auto; gap: 5px; }
+.person-editor-panel .relationship-row-actions button { min-width: 28px; min-height: 28px; border-color: transparent; }
+.person-editor-panel .relationship-row-actions button:first-child:hover { color: var(--gf-text, #eff3ea); border-color: var(--gf-muted, #a5afa4); }
+.person-editor-panel .relationship-row-actions svg { width: 14px; height: 14px; }
+.relationship-edit-form:focus { outline: 2px solid #b7db84; outline-offset: 3px; }

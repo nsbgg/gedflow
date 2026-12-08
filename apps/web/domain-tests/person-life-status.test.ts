@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Datum } from "../src/types/data";
 import { isPersonDeceased } from "../src/utils/person-life-status";
 import { createGedflowJson, parseGedflowJson } from "../src/utils/gedflow-json";
+import { getPersonLifeStatus } from '@gedflow/api/domain/person-life-status';
 
 const person = (data: Record<string, unknown> = {}): Datum => ({
   id: "p1", data: { gender: "U", name: "Example person", ...data },
@@ -9,6 +10,23 @@ const person = (data: Record<string, unknown> = {}): Datum => ({
 });
 
 describe("person life status", () => {
+  test('automatically counts young people as living but keeps missing or invalid births unknown', () => {
+    const today = new Date(2026, 10, 5);
+    for (const birthday of ['01 JAN 2000', '2000', 'MAR 2000', '2000-03']) {
+      expect(getPersonLifeStatus(person({ birthday }), today)).toBe('living');
+    }
+    for (const birthday of ['', 'unknown', '31 FEB 2000', '2030']) {
+      expect(getPersonLifeStatus(person({ birthday }), today)).toBe('unknown');
+    }
+  });
+  test('manual living, unknown and deceased statuses override automatic and legacy evidence', () => {
+    const today = new Date(2026, 10, 5);
+    for (const lifeStatus of ['living', 'unknown', 'deceased'] as const) {
+      const value = person({ lifeStatus, living: false, birthday: '1800', deathDate: '1900' });
+      expect(getPersonLifeStatus(value, today)).toBe(lifeStatus);
+      expect(isPersonDeceased(value, today)).toBe(lifeStatus === 'deceased');
+    }
+  });
   test("does not infer death from missing information", () => {
     expect(isPersonDeceased(person())).toBe(false);
   });

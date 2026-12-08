@@ -2,8 +2,10 @@ import type { Data } from "../types/data";
 import type { HistoryDifference, TreeHistoryDetail, TreeHistoryList, TreeHistoryPreview } from "../auth/tree-api";
 import { loadGuestTree, saveGuestTree, type GuestHistoryRecord } from "./guest-tree";
 import { getInitialMainId } from "../utils/import-layout";
+import { createGedflowJson } from '../utils/gedflow-json';
+import type { RelationshipTypeDefinition } from '../utils/relationship-type-definitions';
 
-function differences(before: Data, after: Data): HistoryDifference[] {
+function differences(before: Data, after: Data, beforeTypes: RelationshipTypeDefinition[] = [], afterTypes: RelationshipTypeDefinition[] = []): HistoryDifference[] {
   const result: HistoryDifference[] = [];
   const oldPeople = new Map(before.map(person => [person.id, person]));
   const newPeople = new Map(after.map(person => [person.id, person]));
@@ -26,6 +28,9 @@ function differences(before: Data, after: Data): HistoryDifference[] {
         }
       }
     }
+  }
+  if (JSON.stringify(beforeTypes) !== JSON.stringify(afterTypes)) {
+    result.push({ entity: 'tree', id: 'relationshipTypes', label: 'Relationship types', field: 'relationshipTypes', before: beforeTypes, after: afterTypes });
   }
   return result;
 }
@@ -53,8 +58,8 @@ export async function exportGuestHistory() {
     version: 1 as const,
     entries: (record?.history || []).map(entry => ({
       ...entrySummary(entry),
-      before: entry.before,
-      after: entry.after,
+      before: { title: record?.title || 'Family tree', document: createGedflowJson(entry.before, { title: record?.title, relationshipTypes: entry.beforeRelationshipTypes ?? [] }) },
+      after: { title: record?.title || 'Family tree', document: createGedflowJson(entry.after, { title: record?.title, relationshipTypes: entry.afterRelationshipTypes ?? [] }) },
     })),
   };
 }
@@ -64,7 +69,7 @@ export async function getGuestHistory(revision: number): Promise<TreeHistoryDeta
   const entry = record.history?.find(item => item.revision === revision);
   if (!entry) throw new Error("This guest revision is no longer available.");
   const currentRevision = record.history?.at(-1)?.revision || 0;
-  return { ...entrySummary(entry), currentRevision, differences: differences(entry.before, entry.after), canUndo: revision === currentRevision };
+  return { ...entrySummary(entry), currentRevision, differences: differences(entry.before, entry.after, entry.beforeRelationshipTypes, entry.afterRelationshipTypes), canUndo: revision === currentRevision };
 }
 
 export async function previewGuestHistory(revision: number, mode: "undo" | "restore"): Promise<TreeHistoryPreview> {
@@ -74,7 +79,8 @@ export async function previewGuestHistory(revision: number, mode: "undo" | "rest
   const currentRevision = record.history?.at(-1)?.revision || 0;
   if (mode === "undo" && revision !== currentRevision) throw new Error("Only the latest guest change can be undone. Restore an earlier version instead.");
   const target = mode === "undo" ? entry.before : entry.after;
-  return { currentRevision, targetRevision: revision, mode, differences: differences(record.data, target) };
+  const targetTypes = mode === 'undo' ? entry.beforeRelationshipTypes : entry.afterRelationshipTypes;
+  return { currentRevision, targetRevision: revision, mode, differences: differences(record.data, target, record.relationshipTypes, targetTypes) };
 }
 
 export async function applyGuestHistory(preview: TreeHistoryPreview) {
@@ -86,5 +92,6 @@ export async function applyGuestHistory(preview: TreeHistoryPreview) {
   if (preview.mode === "undo" && entry.revision !== currentRevision) throw new Error("Only the latest guest change can be undone.");
   const target = preview.mode === "undo" ? entry.before : entry.after;
   const mainId = target.some(person => person.id === record.mainId) ? record.mainId : getInitialMainId(target);
-  await saveGuestTree(target, mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision");
+  const targetTypes = preview.mode === 'undo' ? entry.beforeRelationshipTypes : entry.afterRelationshipTypes;
+  await saveGuestTree(target, mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision", undefined, targetTypes ?? []);
 }

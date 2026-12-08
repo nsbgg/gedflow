@@ -13,6 +13,8 @@ export interface Link {
   status?: 'married' | 'divorced' | 'partnership'
   person_ids?: string[]
   kind?: string
+  family_id?: string
+  child_id?: string
   highlight_paths?: Record<string, string>
 }
 

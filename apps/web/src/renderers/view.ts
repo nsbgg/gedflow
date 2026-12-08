@@ -5,6 +5,7 @@ import updateCardsSvg from "./view-cards-svg"
 import updateCardsHtml from "./view-cards-html"
 import updateCardsComponent from "../features/card-component/card-component"
 import { Tree } from "../layout/calculate-tree"
+import type { RelationshipTypeDefinition } from '../utils/relationship-type-definitions'
 
 export interface ViewProps {
   initial?: boolean
@@ -16,6 +17,7 @@ export interface ViewProps {
   scale?: number
   strict_layout?: boolean
   selected_person_id?: string | null
+  relationship_types?: RelationshipTypeDefinition[]
   /** Person cards whose geometry or relationships changed during a scoped layout refresh. */
   redraw_person_ids?: string[]
 }

@@ -10,6 +10,9 @@ export function collaborationLayoutData(data: Data): Data {
       birthday: String(person.data.birthday || ''),
       relations: (Array.isArray(person.data.relations) ? person.data.relations : []).map((relation: GenealogyRelation) => ({
         type: relation.type, personIds: relation.personIds, familyId: relation.familyId,
+        ...(relation.subtype ? { subtype: relation.subtype } : {}),
+        ...(relation.parentIds ? { parentIds: relation.parentIds } : {}),
+        ...(relation.childIds ? { childIds: relation.childIds } : {}),
         events: (relation.events || []).filter((event): event is { type: string } => Boolean(event && typeof event === 'object' && 'type' in event && ['MARR', 'DIV', 'ANUL'].includes(String(event.type))))
           .map(event => ({ type: event.type })),
       })),

@@ -1,6 +1,6 @@
 ﻿import { useEffect, useId, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import { emptyPersonDraft, type PersonDraft } from "../utils/person-draft";
+import { emptyPersonDraft, personDraftValidationError, type PersonDraft } from "../utils/person-draft";
 import type { NewPersonConnection } from "../utils/create-person";
 import { SearchableSelect } from "./searchable-select";
 
@@ -22,7 +22,7 @@ export function CreatePersonDialog({ firstPerson, selectedPerson, renderFields, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const hasRelationship = relationship !== "" && relationship !== "none";
-  const canCreate = draft.name.trim() && !busy && !imagesBusy && (!selectedPerson || relationship);
+  const canCreate = draft.name.trim() && !personDraftValidationError(draft) && !busy && !imagesBusy && (!selectedPerson || relationship);
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLInputElement>('input:not([type="hidden"])')?.focus();

@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { createAuthEmailOptions } from '../../../packages/auth/src/email';
-import type { SmtpOptions } from '../../../packages/auth/src/email';
 import { renderAccountEmail } from '../../../packages/auth/src/email-template';
+import { mockFetch } from './helpers/typed-response';
+
+type SmtpFactory = NonNullable<Parameters<typeof createAuthEmailOptions>[2]>;
+type SmtpOptions = Parameters<SmtpFactory>[0];
 
 const config = { endpoint: 'https://mail.example.test/send', from: 'accounts@example.test', apiKey: 'test-only-key' };
 const smtpConfig = { from: config.from, smtp: { host: 'mail.example.test', user: config.from, password: 'test-only-mailbox-password' } };
@@ -32,7 +35,7 @@ test('branded emails retain usable action and fallback links, expiry guidance an
 test('SMTP requires STARTTLS and authenticates with the mailbox credentials for both email flows', async () => {
   let settings: SmtpOptions | undefined;
   const messages: { to: string; subject: string; text: string; html: string }[] = [];
-  const email = createAuthEmailOptions(smtpConfig, async () => { throw new Error('HTTP must not be used'); },
+  const email = createAuthEmailOptions(smtpConfig, mockFetch(async () => { throw new Error('HTTP must not be used'); }),
     options => {
       settings = options;
       return { sendMail: async message => { messages.push(message); return { accepted: [message.to], rejected: [] }; } };
@@ -102,10 +105,10 @@ test('email configuration rejects partial settings, unsafe production URLs and r
 
 test('verification and password-reset emails use the configured authenticated JSON endpoint and escape HTML', async () => {
   const calls: { url: unknown; init: RequestInit }[] = [];
-  const email = createAuthEmailOptions({ ...config, requireVerification: true }, (async (url, init) => {
+  const email = createAuthEmailOptions({ ...config, requireVerification: true }, mockFetch(async (url, init) => {
     calls.push({ url, init: init! });
     return new Response(null, { status: 202 });
-  }) as typeof fetch);
+  }));
   const message = { user: { name: '<img src=x onerror=alert(1)>', email: 'recipient@example.test' },
     url: 'https://gedflow.example.test/api/auth/verify-email?token=test&callbackURL=%2Faccount' };
   await email.options.emailVerification!.sendVerificationEmail!(message);
@@ -131,7 +134,7 @@ test('provider failures and network errors are reported without leaking credenti
   const message = { user: { email: 'recipient@example.test' }, url: 'https://example.test/?token=secret-token' };
   for (const send of [async () => new Response('secret-token test-only-key', { status: 500 }),
     async () => { throw new Error('secret-token test-only-key'); }]) {
-    const email = createAuthEmailOptions(config, send);
+    const email = createAuthEmailOptions(config, mockFetch(send));
     await expect(email.options.emailAndPassword.sendResetPassword!(message)).rejects.toThrow('Email delivery failed.');
   }
 });

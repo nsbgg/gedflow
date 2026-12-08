@@ -2,7 +2,7 @@
 
 Verbindliche Produktliste nach Nutzerprioritäten. Diese Roadmap liegt im aktiven
 Git-Repository. Sie ersetzt für die weitere Umsetzung die ältere Planung im
-übergeordneten Dokumentationsordner. Stand: 10.11.2026.
+übergeordneten Dokumentationsordner. Stand: 07.12.2026.
 
 Status: **Offen**, **Teilweise umgesetzt**, **Umgesetzt**.
 Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig ist.
@@ -17,10 +17,12 @@ Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig i
   Lebensstatus Vorrang vor Sterbe-/Bestattungsereignissen. Personen ohne entsprechende
   Information bleiben unverändert. Auswahl und Hover machen
   die Karte wieder vollständig sichtbar; Positionen und Verbindungspfade bleiben erhalten.
-- **Punkt 4 – Teilweise umgesetzt:** Toggle direkt an der Death-Sektion: aus =
+- **Punkt 4 – Umgesetzt im bestätigten Umfang:** weitere Namen, Beruf, Wohnorte,
+  Ereignisse, Abschlüsse und sichere HTTP(S)-Links sind bearbeitbar. Die Daten
+  überstehen GedFlow-/GEDCOM-Austausch. Toggle direkt an der Death-Sektion: aus =
   lebendig/Felder verborgen, an = verstorben/Felder sichtbar. Vorhandene Sterbedaten
   bleiben beim Ausblenden erhalten. Speicherung und GedFlow-Import/Export nutzen das
-  bestehende `isLiving`-Feld. Weitere Personendaten sind weiterhin offen.
+  bestehende `isLiving`-Feld. Weitere zukünftige Felder werden gesondert konkretisiert.
 - **Punkt 5 – Umgesetzt:** Non-binary (`NB`) und Other (`O`) zusätzlich zu
   männlich, weiblich und unbekannt. Gemeinsame Validierung für API und Editor,
   lila Karten für NB/O und verständliche Änderungsverlauf-Texte. GedFlow JSON bewahrt
@@ -41,21 +43,31 @@ Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig i
   Kontolöschung. Siehe [Kontodaten](account-data.md).
 - **Punkt 10 – Umgesetzt:** private Einladungslinks, Eigentümer/Bearbeiter/Betrachter,
   Widerruf, gemeinsame History und serverseitiger Schutz lebender Personen.
-  Siehe [Freigaben](tree-sharing.md). Weitere offene Blöcke: Punkte 1, 2, 4 und 12.
+  Siehe [Freigaben](tree-sharing.md). Punkte 1, 2, 4 und 12 sind jetzt im
+  bestätigten Umfang umgesetzt; langfristig offen bleibt Punkt 13.
   Live-Änderungen, Personensperren mit Präsenz-Avataren und Rechte-Popup sowie
   gemeinsame Layout-Ergebnisse sind für eine API-Instanz umgesetzt.
 
 ## Produktumfang
 
-### 1. Mehr Relationstypen — Offen
+### 1. Mehr Relationstypen — Umgesetzt
 
 Weitere Beziehungstypen anbieten und ihre Bedeutung in Speicherung, Import,
 Export und Darstellung erhalten. Beziehungstyp und visuellen Pfadstil trennen.
+Vorhanden: biologische, Adoptiv-, Pflege-, Stief- und Vormundschaftsbeziehungen
+sowie Partnerschaft, Ehe, Trennung und Scheidung. Eigene Typen werden mit stabilen
+IDs in den Graph-Einstellungen des Editors und des Kontobaums verwaltet. Auch
+ungenutzte Definitionen und leere Bäume überstehen Export/Import; GEDCOM nutzt
+dafür dokumentierte Erweiterungsfelder. Siehe [Beziehungen](relationships.md).
 
-### 2. Bestehende Relationen bearbeiten — Teilweise umgesetzt
+### 2. Bestehende Relationen bearbeiten — Umgesetzt
 
 Bestehende Beziehungen auswählen und Typ, Beteiligte und weitere Daten bearbeiten.
 Vorhandene Beziehungen und Datumsfelder auf eine vollständige Bearbeitung prüfen.
+Der Beziehungeneditor bearbeitet einzelne Fakten anhand ihrer stabilen ID:
+Typ, Beteiligte, Eltern-/Kindrollen und Anfangs-/Enddatum. Mehrere Fakten zwischen
+denselben Personen bleiben erhalten; Löschen entfernt nur den gewählten Fakt.
+Fehlende Personen, doppelte Rollen und Hierarchiezyklen werden abgefangen.
 
 ### 3. Neue Personen anlegen — Umgesetzt
 
@@ -71,12 +83,14 @@ und bestimmt den automatischen Namen eines manuellen Baums. Spätere Anlagen
 behalten diesen Namen und die bisherigen Personen bei. Der View zeigt danach
 alle Personen; Speicherung, History und erneuter Export bewahren neue Einträge.
 
-### 4. Mehr Daten für Personen — Teilweise umgesetzt
+### 4. Mehr Daten für Personen — Umgesetzt im bestätigten Umfang
 
 Weitere Personenfelder ergänzen und verlustfrei speichern/exportieren.
 Vorhanden sind unter anderem Name, Geburts-/Sterbedaten und -orte, Notizen,
-Bilder sowie nun ein expliziter Lebensstatus. Die weiteren Felder werden vor
-der jeweiligen Erweiterung konkretisiert.
+Bilder sowie ein expliziter Lebensstatus. Ergänzt sind weitere typisierte Namen,
+Beruf, Wohnorte mit Zeitangaben, Ereignisse, Bildung/Abschlüsse und beschriftete
+Links. Importierte Anmerkungen und Originaldaten bleiben beim Bearbeiten erhalten.
+Links sind nur als vollständige HTTP(S)-Adressen klickbar.
 
 ### 5. Weitere Geschlechtsoptionen — Umgesetzt
 
@@ -160,11 +174,16 @@ Erweiterungen. Siehe [Freigaben](tree-sharing.md).
 
 Toggle für geringere Deckkraft verstorbener Personen; siehe aktuellen Einstieg.
 
-### 12. Statistikseite — Offen
+### 12. Statistikseite — Umgesetzt
 
 Personenzahl, summierte Lebensjahre, Durchschnittsalter und weitere Baumstatistiken.
 Beiträge pro Nutzer auswerten, etwa wer wie viele Personen angelegt hat.
 Unbekannte/ungefähre Datumsangaben und lebende/verstorbene Personen transparent behandeln.
+Verfügbar als Statistik-Tab, in Kontobaum-Details und unter `/statistics`.
+Alterswerte verwenden nur vollständige, exakte Daten; ausgeschlossene Personen
+und Berechnungsregeln werden angezeigt. Kontobeiträge sind nur für Eigentümer
+und Bearbeiter sichtbar; importierte fremde Historie wird niemandem zugeschrieben.
+Gastdaten bleiben auch auf der Statistikseite temporär. Siehe [Statistik](statistics.md).
 
 ### 13. Langfristige Ansichten und Wissenssammlung — Offen
 

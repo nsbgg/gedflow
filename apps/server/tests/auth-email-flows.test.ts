@@ -1,12 +1,4 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { z } from 'zod';
-
-const userResult = z.object({ user: z.object({ id: z.string(), email: z.string(), emailVerified: z.boolean(), twoFactorEnabled: z.boolean().optional() }) });
-const challengeResult = z.object({ twoFactorRedirect: z.boolean().optional() });
-const codesResult = z.object({ backupCodes: z.array(z.string()) });
-const setupResult = codesResult.extend({ totpURI: z.string() });
-const passkeyResult = z.object({ challenge: z.string(), rp: z.object({ id: z.string() }).optional(), authenticatorSelection: z.object({ userVerification: z.string() }).optional(), userVerification: z.string().optional() });
-
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +11,17 @@ import { createHmac, createHash, generateKeyPairSync, randomBytes, sign } from '
 import express from 'express';
 import { toNodeHandler } from 'better-auth/node';
 import { setAuthClientIp } from '../src/auth-client-ip';
+import { z } from 'zod';
+import { mockFetch, readJson } from './helpers/typed-response';
+
+const userResponse = z.object({ id: z.string(), email: z.string(), emailVerified: z.boolean(), twoFactorEnabled: z.boolean().optional() });
+const signedInResponse = z.object({ user: userResponse });
+const challengeResponse = z.object({ twoFactorRedirect: z.boolean().optional() });
+const backupCodesResponse = z.object({ backupCodes: z.array(z.string()) });
+const totpSetupResponse = backupCodesResponse.extend({ totpURI: z.string() });
+const registrationOptionsResponse = z.object({ challenge: z.string(), rp: z.object({ id: z.string() }),
+  authenticatorSelection: z.object({ userVerification: z.string() }) });
+const authenticationOptionsResponse = z.object({ challenge: z.string(), userVerification: z.string() });
 
 const directory = mkdtempSync(join(tmpdir(), 'gedflow-auth-email-test-'));
 process.env.DATABASE_URL = `file:${join(directory, 'test.db').replaceAll('\\', '/')}`;
@@ -31,7 +34,7 @@ const schema = await import('@gedflow/db/schema/auth');
 const client = (db as any).$client;
 const sent: { to: string; text: string }[] = [];
 const email = createAuthEmailOptions({ endpoint: 'https://mail.example.test/send', from: 'accounts@example.test', requireVerification: true },
-  (async (_url, init) => { sent.push(JSON.parse(init!.body as string)); return new Response(null, { status: 202 }); }) as typeof fetch);
+  mockFetch(async (_url, init) => { sent.push(JSON.parse(init!.body as string)); return new Response(null, { status: 202 }); }));
 const auth = betterAuth({ ...email.options, database: drizzleAdapter(db, { provider: 'sqlite', schema }),
   secret: process.env.BETTER_AUTH_SECRET, baseURL: 'http://localhost:3000', trustedOrigins: ['http://localhost:3001'],
   // Better Auth disables origin validation in NODE_ENV=test unless explicit.
@@ -63,7 +66,7 @@ async function securityUser(emailAddress: string, usernameValue: string) {
   await auth.handler(new Request(link()));
   const login = await request('/sign-in/email', { email: emailAddress, password });
   expect(login.status).toBe(200);
-  return { password, cookie: cookie(login), user: userResult.parse(await login.json()).user };
+  return { password, cookie: cookie(login), user: (await readJson(login, signedInResponse)).user };
 }
 
 function totp(uri: string) {
@@ -88,7 +91,7 @@ test('verification, password reset, session revocation and email changes use rea
   expect(login.status).toBe(200);
   expect((await request('/sign-in/username', { username: 'example_user', password: 'original-password-123' })).status).toBe(200);
   const oldCookie = cookie(login);
-  expect(userResult.parse(await (await request('/get-session', undefined, oldCookie)).json()).user.emailVerified).toBe(true);
+  expect((await readJson(await request('/get-session', undefined, oldCookie), signedInResponse)).user.emailVerified).toBe(true);
 
   const reset = await request('/request-password-reset', { email: 'person@example.test', redirectTo: 'http://localhost:3001/reset-password' });
   expect(reset.status).toBe(200);
@@ -143,9 +146,9 @@ test('TOTP enrollment, challenged email/username sign-in and single-use recovery
   expect((await request('/two-factor/enable', { password: 'wrong' }, person.cookie)).status).toBe(400);
   const setup = await request('/two-factor/enable', { password: person.password }, person.cookie);
   expect(setup.status).toBe(200);
-  const { totpURI, backupCodes } = setupResult.parse(await setup.json());
+  const { totpURI, backupCodes } = await readJson(setup, totpSetupResponse);
   expect(backupCodes.length).toBeGreaterThan(0);
-  expect(userResult.parse(await (await request('/get-session', undefined, person.cookie)).json()).user.twoFactorEnabled).toBe(false);
+  expect((await readJson(await request('/get-session', undefined, person.cookie), signedInResponse)).user.twoFactorEnabled).toBe(false);
   const stored = await client.execute({ sql: 'SELECT secret, backup_codes FROM two_factor WHERE user_id = ?', args: [person.user.id] });
   expect(stored.rows[0]!.secret).not.toBe(new URL(totpURI).searchParams.get('secret'));
   expect(String(stored.rows[0]!.backup_codes)).not.toContain(backupCodes[0]);
@@ -153,19 +156,19 @@ test('TOTP enrollment, challenged email/username sign-in and single-use recovery
   const enabled = await request('/two-factor/verify-totp', { code: totp(totpURI) }, person.cookie);
   expect(enabled.status).toBe(200);
   let activeCookie = cookie(enabled) || person.cookie;
-  expect(userResult.parse(await (await request('/get-session', undefined, activeCookie)).json()).user.twoFactorEnabled).toBe(true);
+  expect((await readJson(await request('/get-session', undefined, activeCookie), signedInResponse)).user.twoFactorEnabled).toBe(true);
   expect((await request('/two-factor/verify-totp', { code: totp(totpURI) })).status).toBe(401);
   const login = await request('/sign-in/email', { email: person.user.email, password: person.password });
-  expect(challengeResult.parse(await login.clone().json()).twoFactorRedirect).toBe(true);
+  expect((await readJson(login.clone(), challengeResponse)).twoFactorRedirect).toBe(true);
   expect(await (await request('/get-session', undefined, cookie(login))).json()).toBeNull();
   expect((await request('/two-factor/verify-totp', { code: 'invalid' }, cookie(login))).status).not.toBe(200);
   const completed = await request('/two-factor/verify-totp', { code: totp(totpURI) }, cookie(login));
   expect(completed.status).toBe(200);
   activeCookie = cookie(completed);
-  expect(userResult.parse(await (await request('/get-session', undefined, activeCookie)).json()).user.id).toBe(person.user.id);
+  expect((await readJson(await request('/get-session', undefined, activeCookie), signedInResponse)).user.id).toBe(person.user.id);
   expect((await request('/two-factor/verify-totp', { code: totp(totpURI) }, cookie(login))).status).toBe(401);
   const usernameLogin = await request('/sign-in/username', { username: 'twofactor_test', password: person.password });
-  expect(challengeResult.parse(await usernameLogin.clone().json()).twoFactorRedirect).toBe(true);
+  expect((await readJson(usernameLogin.clone(), challengeResponse)).twoFactorRedirect).toBe(true);
   const recovered = await request('/two-factor/verify-backup-code', { code: backupCodes[0] }, cookie(usernameLogin));
   expect(recovered.status).toBe(200);
   const reuseLogin = await request('/sign-in/email', { email: person.user.email, password: person.password });
@@ -174,11 +177,11 @@ test('TOTP enrollment, challenged email/username sign-in and single-use recovery
   expect((await request('/two-factor/generate-backup-codes', { password: 'wrong' }, activeCookie)).status).toBe(400);
   const replacement = await request('/two-factor/generate-backup-codes', { password: person.password }, activeCookie);
   expect(replacement.status).toBe(200);
-  expect(codesResult.parse(await replacement.json()).backupCodes).not.toContain(backupCodes[1]);
+  expect((await readJson(replacement, backupCodesResponse)).backupCodes).not.toContain(backupCodes[1]);
   expect((await request('/two-factor/disable', { password: 'wrong' }, activeCookie)).status).toBe(400);
   expect((await request('/two-factor/disable', { password: person.password }, activeCookie)).status).toBe(200);
   const noChallenge = await request('/sign-in/email', { email: person.user.email, password: person.password });
-  expect(challengeResult.parse(await noChallenge.json()).twoFactorRedirect).toBeUndefined();
+  expect((await readJson(noChallenge, challengeResponse)).twoFactorRedirect).toBeUndefined();
 });
 
 test('passkey options bind to the web origin and credentials are private to their account', async () => {
@@ -187,12 +190,12 @@ test('passkey options bind to the web origin and credentials are private to thei
   expect((await request('/passkey/generate-register-options')).status).toBe(401);
   const options = await request('/passkey/generate-register-options', undefined, owner.cookie);
   expect(options.status).toBe(200);
-  const generated = passkeyResult.parse(await options.json());
-  expect(generated.rp!.id).toBe('localhost');
-  expect(generated.authenticatorSelection!.userVerification).toBe('required');
+  const generated = await readJson(options, registrationOptionsResponse);
+  expect(generated.rp.id).toBe('localhost');
+  expect(generated.authenticatorSelection.userVerification).toBe('required');
   expect((await request('/passkey/verify-authentication', { response: {} })).status).not.toBe(200);
   await client.execute({ sql: 'INSERT INTO passkey (id, name, public_key, user_id, credential_id, counter, device_type, backed_up) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: ['test-key', 'Test device', 'test-only-public-key', owner.user.id, 'test-credential-id', 0, 'singleDevice', 0] });
-  expect(z.array(z.object({ id: z.string() })).parse(await (await request('/passkey/list-user-passkeys', undefined, owner.cookie)).json()).length).toBe(1);
+  expect((await readJson(await request('/passkey/list-user-passkeys', undefined, owner.cookie), z.array(z.object({ id: z.string() })))).length).toBe(1);
   expect(await (await request('/passkey/list-user-passkeys', undefined, other.cookie)).json()).toEqual([]);
   expect((await request('/passkey/delete-passkey', { id: 'test-key' }, other.cookie)).status).toBe(401);
   expect((await request('/passkey/update-passkey', { id: 'test-key', name: 'Stolen' }, other.cookie)).status).toBe(401);
@@ -276,7 +279,7 @@ test('passkeys reject registration and signed assertions without user verificati
   for (const verified of [false, true]) {
     const options = await request('/passkey/generate-register-options', undefined, owner.cookie);
     expect(options.status).toBe(200);
-    const generated = passkeyResult.parse(await options.json());
+    const generated = await readJson(options, registrationOptionsResponse);
     const data = clientData('webauthn.create', generated.challenge);
     const authData = Buffer.concat([rpHash, Buffer.from([verified ? 0x45 : 0x41]), Buffer.alloc(4), Buffer.alloc(16), Buffer.from([0, id.length]), id, cose]);
     const attestation = cbor(new Map<any, any>([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
@@ -288,7 +291,7 @@ test('passkeys reject registration and signed assertions without user verificati
   }
   for (const verified of [false, true]) {
     const options = await request('/passkey/generate-authenticate-options');
-    const generated = passkeyResult.parse(await options.json());
+    const generated = await readJson(options, authenticationOptionsResponse);
     expect(generated.userVerification).toBe('required');
     const data = clientData('webauthn.get', generated.challenge);
     const authData = Buffer.concat([rpHash, Buffer.from([verified ? 0x05 : 0x01]), Buffer.from([0, 0, 0, 1])]);

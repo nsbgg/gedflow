@@ -454,10 +454,18 @@ html,
 .account-tree-details-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 1rem;
 }
 
 .account-tree-details-card {
+  min-width: 0;
+}
+
+.account-tree-details-column {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
   min-width: 0;
 }
 
@@ -1357,6 +1365,8 @@ html,
 }
 :is(.gedflow, .person-editor-panel) .settings-tabs[data-active-index="1"]::before { transform: translateX(calc(100% + 0.35rem)); }
 :is(.gedflow, .person-editor-panel) .settings-tabs[data-active-index="2"]::before { transform: translateX(calc(200% + 0.7rem)); }
+:is(.gedflow, .person-editor-panel) .settings-tabs[data-active-index="3"]::before { transform: translateX(calc(300% + 1.05rem)); }
+:is(.gedflow, .person-editor-panel) .settings-tabs[data-active-index="4"]::before { transform: translateX(calc(400% + 1.4rem)); }
 :is(.gedflow, .person-editor-panel) .settings-tabs button svg { width: 1.25rem; height: 1.25rem; }
 :is(.gedflow, .person-editor-panel) .settings-tabs button::after {
   content: attr(data-tooltip);
@@ -1392,8 +1402,20 @@ html,
 .gedflow .settings-panel { outline-offset: 3px; }
 .gedflow .settings-panel:not([hidden]), .person-editor-tab-panel:not([hidden]) { animation: settings-panel-in 180ms ease-out both; }
 .person-editor-panel .settings-tabs { margin-bottom: 0; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels::before,
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels button::after { display: none; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels button { grid-row: auto; gap: .45rem; justify-content: flex-start; padding: .6rem; text-align: left; line-height: 1.3; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels button svg { flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels { position: relative; isolation: isolate; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels .sidebar-tab-indicator { position: absolute; top: 0; left: 0; width: var(--tab-width, 0px); height: var(--tab-height, 0px); transform: translate(var(--tab-x, 0px), var(--tab-y, 0px)); border-radius: 6px; background: var(--gf-raised, #303b31); pointer-events: none; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels[data-indicator-ready="true"] .sidebar-tab-indicator { transition: transform 180ms ease, width 180ms ease, height 180ms ease; }
+:is(.gedflow, .person-editor-panel) .settings-tabs-with-labels button[aria-selected="true"] { background: transparent; }
+@media (prefers-reduced-motion: reduce) { :is(.gedflow, .person-editor-panel) .settings-tabs-with-labels[data-indicator-ready="true"] .sidebar-tab-indicator { transition: none; } }
+.gedflow .settings-category-tabs button:last-child { grid-column: 1 / -1; }
 .person-editor-tab-panel { display: grid; gap: 0.75rem; outline-offset: 3px; }
 .person-editor-tab-panel[hidden] { display: none; }
+.editor-access-notice { margin: 0 0 1rem; padding: .8rem; border: 1px solid var(--gf-line, #414b42); border-radius: .5rem; color: var(--gf-muted, #b9c6b8); font-size: .85rem; line-height: 1.5; }
+.editor-access-notice a { color: var(--gf-accent, #b7e47d); }
 @keyframes settings-panel-in {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }

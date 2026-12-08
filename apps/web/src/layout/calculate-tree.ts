@@ -196,7 +196,7 @@ export default function calculateTree(data: Data, {
         const d = parsePath(path.d)
         const target = path.child ? nodes.get(path.child) : firstNode
         const source = firstNode
-        return { d, _d: () => d, curve: false, id: `${path.family}:${path.kind}:${path.child || index}`, depth: target?.depth ?? 0, is_ancestry: false, source, target: target || source, spouse: path.kind === 'partner', status: path.status as Link['status'], person_ids: path.person_ids, kind: path.kind, highlight_paths: path.highlight_paths }
+        return { d, _d: () => d, curve: false, id: `${path.family}:${path.kind}:${path.child || index}`, depth: target?.depth ?? 0, is_ancestry: false, source, target: target || source, spouse: path.kind === 'partner', status: path.status as Link['status'], person_ids: path.person_ids, kind: path.kind, family_id: path.family, child_id: path.child, highlight_paths: path.highlight_paths }
       })
       return { data: tree, data_stash: sourceData, dim: { width: layout.width, height: layout.height, x_off: 0, y_off: 0 }, main_id: root.id, is_horizontal, show_all_people: true, graph_links, observable_layout: layout, debug_crossings: layout.debugCrossings ?? [], debug_family_junctions: layout.debugFamilyJunctions ?? [] }
     }

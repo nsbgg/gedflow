@@ -15,6 +15,7 @@ export type CanonicalPerson = {
   externalId?: string;
   gender: Gender;
   isLiving?: boolean;
+  lifeStatus?: 'living' | 'unknown' | 'deceased';
   names: CanonicalName[];
   notes: string[];
   events: CanonicalEvent[];
@@ -65,7 +66,7 @@ function unique(values: string[]) {
 
 function relationType(value: unknown): CanonicalRelationship["type"] {
   if (value === "partner") return "partner";
-  if (value === "parent-child" || value === "parent_child" || value === "birth" || value === "adopted" || value === "foster" || value === "sealing") return "parent_child";
+  if (["parent-child", "parent_child", "birth", "adopted", "foster", "sealing", "step"].includes(String(value))) return "parent_child";
   if (value === "guardian") return "guardian";
   return "other";
 }
@@ -89,7 +90,8 @@ export function toCanonicalGenealogyTree(data: Data, title = "GedFlow family tre
       id: person.id,
       externalId: rawData.externalId ? String(rawData.externalId) : undefined,
       gender: person.data.gender,
-      isLiving: typeof rawData.living === "boolean" ? rawData.living : undefined,
+      lifeStatus: ['living', 'unknown', 'deceased'].includes(String(rawData.lifeStatus)) ? rawData.lifeStatus as CanonicalPerson['lifeStatus'] : undefined,
+      isLiving: rawData.lifeStatus === 'unknown' ? undefined : rawData.lifeStatus === 'living' ? true : rawData.lifeStatus === 'deceased' ? false : typeof rawData.living === "boolean" ? rawData.living : undefined,
       names,
       notes,
       events,
@@ -106,7 +108,7 @@ export function toCanonicalGenealogyTree(data: Data, title = "GedFlow family tre
     relationship.personIds = unique(relationship.personIds).filter(id => peopleById.has(id));
     relationship.childIds = unique(relationship.childIds).filter(id => peopleById.has(id));
     if (!relationship.personIds.length && !relationship.childIds.length) return;
-    const key = `${relationship.type}|${[...relationship.personIds].sort().join(",")}|${[...relationship.childIds].sort().join(",")}`;
+    const key = relationship.id;
     if (relationshipKeys.has(key)) return;
     relationshipKeys.add(key);
     const baseId = relationship.id;
@@ -125,29 +127,40 @@ export function toCanonicalGenealogyTree(data: Data, title = "GedFlow family tre
       const relation = asRecord(rawRelation) as Partial<GenealogyRelation> & Record<string, unknown>;
       const type = relationType(relation.type);
       const ids = asStringArray(relation.personIds);
-      const childIds = type === "parent_child"
-        ? ids.filter(id => peopleById.get(id)?.rels.parents.some(parentId => ids.includes(parentId)))
+      const childIds = type === "parent_child" || type === "guardian"
+        ? Array.isArray(relation.childIds) ? asStringArray(relation.childIds)
+          : Array.isArray(asRecord(relation.customData).childIds) ? asStringArray(asRecord(relation.customData).childIds)
+          : ids.filter(id => peopleById.get(id)?.rels.parents.some(parentId => ids.includes(parentId)))
         : [];
+      const eventTypes = Array.isArray(relation.events) ? relation.events.map(event => asRecord(event).type) : [];
+      const subtype = relation.subtype || ({ birth: 'biological', adopted: 'adopted', foster: 'foster', step: 'step', sealing: 'sealing' } as Record<string, string>)[String(relation.type)]
+        || (type === 'partner' ? eventTypes.includes('DIV') || eventTypes.includes('ANUL') ? 'divorced' : eventTypes.includes('MARR') ? 'married' : undefined : undefined);
       addRelationship({
-        id: String(relation.familyId || `relation:${type}:${[...ids].sort().join(",")}`),
+        id: String(relation.id || `${relation.familyId || 'relation'}:${type}:${[...ids].sort().join(',')}:${subtype || ''}`),
         type,
-        personIds: type === "parent_child" ? ids.filter(id => !childIds.includes(id)) : ids,
+        personIds: type === "parent_child" || type === "guardian" ? ids.filter(id => !childIds.includes(id)) : ids,
         childIds,
-        subtype: relation.subtype ? String(relation.subtype) : undefined,
+        subtype: subtype ? String(subtype) : undefined,
         startDate: relation.startDate ? String(relation.startDate) : undefined,
         endDate: relation.endDate ? String(relation.endDate) : undefined,
         events: Array.isArray(relation.events) ? relation.events : [],
         source: relationshipSource(relation.source),
-        customData: asRecord(relation.customData),
+        customData: { ...asRecord(relation.customData), ...(relation.familyId ? { familyId: relation.familyId } : {}) },
       });
     }
-
+  }
+  // Infer only missing edges after reading every explicit fact. Multiple
+  // typed records between the same participants remain separate records.
+  for (const person of data) {
     for (const spouseId of person.rels.spouses) {
+      if (relationships.some(relation => relation.type === 'partner' && relation.personIds.includes(person.id) && relation.personIds.includes(spouseId))) continue;
       addRelationship({ id: `partner:${[person.id, spouseId].sort().join(",")}`, type: "partner", personIds: [person.id, spouseId], childIds: [], events: [], source: "inferred" });
     }
     for (const childId of person.rels.children) {
       const child = peopleById.get(childId);
-      addRelationship({ id: `parents:${[person.id, ...(child?.rels.parents || [])].sort().join(",")}`, type: "parent_child", personIds: [person.id, ...(child?.rels.parents || [])], childIds: [childId], events: [], source: "inferred" });
+      const missingParents = unique([person.id, ...(child?.rels.parents || [])]).filter(parentId =>
+        !relationships.some(relation => (relation.type === 'parent_child' || relation.type === 'guardian') && relation.personIds.includes(parentId) && relation.childIds.includes(childId)));
+      if (missingParents.length) addRelationship({ id: `parents:${[...missingParents].sort().join(',')}:${childId}`, type: "parent_child", personIds: missingParents, childIds: [childId], events: [], source: "inferred" });
     }
   }
 
@@ -164,6 +177,16 @@ export function toCanonicalGenealogyTree(data: Data, title = "GedFlow family tre
 }
 
 export function fromCanonicalGenealogyTree(tree: CanonicalGenealogyTree): Data {
+  const chartFamilyId = (relation: CanonicalRelationship) => {
+    if (relation.customData?.familyId) return String(relation.customData.familyId);
+    // A redacted or older document can omit private family metadata. Its
+    // partnership and child facts still share one visible parent unit; fact
+    // IDs identify editable records, not separate copies of that geometry.
+    if ((relation.type === 'partner' || relation.type === 'parent_child') && relation.personIds.length) {
+      return `inferred:${[...relation.personIds].sort().map(encodeURIComponent).join(',')}`;
+    }
+    return relation.id;
+  };
   const relationshipsByPerson = new Map<string, CanonicalRelationship[]>();
   for (const relationship of tree.relationships) {
     for (const personId of [...relationship.personIds, ...relationship.childIds]) {
@@ -175,8 +198,8 @@ export function fromCanonicalGenealogyTree(tree: CanonicalGenealogyTree): Data {
 
   return tree.people.map(person => {
     const related = relationshipsByPerson.get(person.id) || [];
-    const parents = unique(related.filter(relation => relation.type === "parent_child" && relation.childIds.includes(person.id)).flatMap(relation => relation.personIds));
-    const children = unique(related.filter(relation => relation.type === "parent_child" && relation.personIds.includes(person.id)).flatMap(relation => relation.childIds));
+    const parents = unique(related.filter(relation => (relation.type === "parent_child" || relation.type === 'guardian') && relation.childIds.includes(person.id)).flatMap(relation => relation.personIds));
+    const children = unique(related.filter(relation => (relation.type === "parent_child" || relation.type === 'guardian') && relation.personIds.includes(person.id)).flatMap(relation => relation.childIds));
     const spouses = unique(related.filter(relation => relation.type === "partner" && relation.personIds.includes(person.id)).flatMap(relation => relation.personIds.filter(id => id !== person.id)));
     const personImages = tree.images.filter(image => image.personId === person.id).map(image => ({ id: image.id, src: image.src, name: image.name || "Image", mimeType: image.mimeType }));
     const data: Record<string, unknown> = {
@@ -189,10 +212,21 @@ export function fromCanonicalGenealogyTree(tree: CanonicalGenealogyTree): Data {
       residences: person.residences,
       media: person.media,
       images: personImages,
-      relations: related,
+      relations: related.map(relation => ({ ...relation,
+        type: relation.type === 'parent_child' ? 'parent-child' : relation.type,
+        familyId: chartFamilyId(relation),
+        parentIds: relation.type === 'parent_child' || relation.type === 'guardian' ? relation.personIds : undefined,
+        personIds: [...relation.personIds, ...relation.childIds],
+      })),
     };
     if (person.externalId) data.externalId = person.externalId;
     if (person.isLiving !== undefined) data.living = person.isLiving;
+    const lifeStatus = person.lifeStatus ?? data.lifeStatus;
+    if (['living', 'unknown', 'deceased'].includes(String(lifeStatus))) {
+      data.lifeStatus = lifeStatus;
+      if (lifeStatus === 'unknown') delete data.living;
+      else data.living = lifeStatus === 'living';
+    }
     return { id: person.id, data: data as Datum["data"], rels: { parents, spouses, children } };
   });
 }

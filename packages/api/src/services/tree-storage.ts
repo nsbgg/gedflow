@@ -3,6 +3,7 @@ import { dateValue, image, person, personEvent, personImage, personName, relatio
 import { and, eq, inArray } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { CanonicalDocument } from "./tree-document";
+import { isPersonLifeStatus } from '../domain/person-life-status';
 export async function syncNormalizedTree(transaction: Parameters<Parameters<typeof db.transaction>[0]>[0], treeId: string, document: CanonicalDocument, previous?: CanonicalDocument) {
     const peopleBefore = new Map(previous?.people.map(item => [item.id, item]));
     const peopleAfter = new Map(document.people.map(item => [item.id, item]));
@@ -35,7 +36,14 @@ export async function syncNormalizedTree(transaction: Parameters<Parameters<type
     const personIds = new Map(document.people.map(item => [item.id, `${treeId}:person:${item.id}`]));
     for (const item of changedPeople) {
         const storedPersonId = personIds.get(item.id)!;
-        const values = { externalId: item.externalId ?? null, gender: item.gender, isLiving: item.isLiving ?? null, notes: item.notes.join("\n"), customData: item.rawData };
+        const lifeStatus = item.lifeStatus ?? (isPersonLifeStatus(item.rawData.lifeStatus) ? item.rawData.lifeStatus : undefined);
+        const isLiving = lifeStatus === 'unknown' ? null : lifeStatus === 'living' ? true : lifeStatus === 'deceased' ? false
+            : item.isLiving ?? (typeof item.rawData.living === 'boolean' ? item.rawData.living : null);
+        const customData = { ...item.rawData };
+        if (lifeStatus) customData.lifeStatus = lifeStatus;
+        if (lifeStatus === 'unknown') delete customData.living;
+        else if (isLiving !== null) customData.living = isLiving;
+        const values = { externalId: item.externalId ?? null, gender: item.gender, isLiving, notes: item.notes.join("\n"), customData };
         await transaction.insert(person).values({ id: storedPersonId, treeId, ...values })
             .onConflictDoUpdate({ target: person.id, set: values });
         await transaction.delete(personName).where(eq(personName.personId, storedPersonId));

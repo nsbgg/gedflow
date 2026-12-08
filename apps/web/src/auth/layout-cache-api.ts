@@ -4,7 +4,7 @@ import { toObservableFamilyModel } from "../layout/observable-family";
 import { getGuestSessionId } from "../storage/guest-tree";
 
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || "http://localhost:3000";
-const ENGINE_VERSION = "family-layout-v1";
+const ENGINE_VERSION = "family-layout-0b14482-v2";
 const LOCAL_DB = "gedflow-layout-cache";
 const LOCAL_STORE = "layouts";
 const CACHE_TTL_MS = 30 * 60 * 1000;

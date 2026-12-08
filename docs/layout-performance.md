@@ -1,5 +1,11 @@
 # Ancestor-first backend layout
 
+Positioning and worker fallback decisions follow commit `0b14482`. The current
+relationship-role adapter and path-design metadata remain available for the
+extended relationship editor. Cache engine `family-layout-0b14482-v2` separates
+these results from layouts calculated before the restoration. Use Force layout
+refresh to replace an already displayed or shared account layout.
+
 The backend builds the selected person's direct ancestor graph first, including
 the partner closure needed to keep complete partner units together. It uses
 that result as branch-order anchors while inserting the rest of the graph.

@@ -1,8 +1,12 @@
-export type SettingsTab = "file" | "view" | "history";
+import { useLayoutEffect, useRef } from 'react';
+
+export type SettingsTab = "file" | "view" | "graph" | "statistics" | "history";
 const tabs: Array<{ id: SettingsTab; label: string; path: string }> = [
   { id: "file", label: "Datei", path: "M3 7h7l2-3h9v16H3z M8 12h8 M12 9v6 M8 17h8" },
   { id: "view", label: "Ansicht", path: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0" },
   { id: "history", label: "History", path: "M3 11a9 9 0 1 1 2.5 7 M3 4v7h7 M12 7v6l4 2" },
+  { id: "graph", label: "Graph settings", path: "M4 5h16 M4 12h16 M4 19h16 M8 3v4 M16 10v4 M10 17v4" },
+  { id: "statistics", label: "Statistics", path: "M5 20V10 M12 20V4 M19 20v-7" },
 ];
 
 export function SettingsTabs({ active, onChange }: { active: SettingsTab; onChange: (tab: SettingsTab) => void }) {
@@ -21,9 +25,32 @@ export function PersonEditorTabs({ active, onChange }: { active: PersonEditorTab
 function SidebarTabs<T extends string>({ active, onChange, items, prefix, label }: {
   active: T; onChange: (tab: T) => void; items: Array<{ id: T; label: string; path: string }>; prefix: string; label: string;
 }) {
-  return <nav className="settings-tabs" role="tablist" aria-label={label} data-active-index={items.findIndex(tab => tab.id === active)} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = nav.current;
+    if (!element) return;
+    let frame = 0;
+    const update = () => {
+      const selected = element.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!selected || !selected.offsetWidth) return;
+      element.style.setProperty('--tab-x', `${selected.offsetLeft}px`);
+      element.style.setProperty('--tab-y', `${selected.offsetTop}px`);
+      element.style.setProperty('--tab-width', `${selected.offsetWidth}px`);
+      element.style.setProperty('--tab-height', `${selected.offsetHeight}px`);
+      if (!element.dataset.indicatorReady) {
+        frame = requestAnimationFrame(() => { element.dataset.indicatorReady = 'true'; });
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    element.querySelectorAll('button').forEach(button => observer.observe(button));
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [active]);
+  return <nav ref={nav} className={`settings-tabs settings-tabs-with-labels${prefix === 'settings' ? ' settings-category-tabs' : ''}`} role="tablist" aria-label={label} data-active-index={items.findIndex(tab => tab.id === active)} style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+    <span className="sidebar-tab-indicator" aria-hidden="true" />
     {items.map((tab, index) => <button type="button" role="tab" id={`${prefix}-tab-${tab.id}`} key={tab.id}
-      style={{ gridColumn: index + 1 }} aria-label={tab.label} data-tooltip={tab.label} aria-controls={`${prefix}-panel-${tab.id}`} aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1}
+      aria-label={tab.label} aria-controls={`${prefix}-panel-${tab.id}`} aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1}
       onClick={() => onChange(tab.id)} onKeyDown={event => {
         const next = event.key === "ArrowRight" ? (index + 1) % items.length : event.key === "ArrowLeft" ? (index + items.length - 1) % items.length
           : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : -1;
@@ -33,6 +60,7 @@ function SidebarTabs<T extends string>({ active, onChange, items, prefix, label 
         document.getElementById(`${prefix}-tab-${items[next]!.id}`)?.focus();
       }}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.path} /></svg>
+      <span>{tab.label}</span>
     </button>)}
   </nav>;
 }

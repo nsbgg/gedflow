@@ -1,7 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { getLayoutCacheDataInput, loadCachedLayout, saveCachedLayout, stableSerializeLayoutInput } from "../src/auth/layout-cache-api";
+import { createLayoutCacheKey, getLayoutCacheDataInput, loadCachedLayout, saveCachedLayout, stableSerializeLayoutInput } from "../src/auth/layout-cache-api";
 
 describe("layout cache data signatures", () => {
+  test("restored positioning does not reuse layouts cached by the previous engine", async () => {
+    const key = await createLayoutCacheKey('guest:positioning-rollback', [], { show_all_people: true });
+    const previousKey = { ...key, engineVersion: 'family-layout-v1' };
+    const layout = { nodes: [], links: [], dim: { width: 10, height: 10, x_off: 0, y_off: 0 }, main_id: 'root', is_horizontal: false } as any;
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await saveCachedLayout(previousKey, layout, { backend: false });
+      expect(await loadCachedLayout(previousKey)).toEqual(layout);
+      expect(await loadCachedLayout(key)).toBeNull();
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
   test("ignore object property insertion order from normalization", () => {
     expect(stableSerializeLayoutInput({ id: "person", data: { label: "Ada", gender: "F" } }))
       .toBe(stableSerializeLayoutInput({ data: { gender: "F", label: "Ada" }, id: "person" }));

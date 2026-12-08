@@ -7,11 +7,16 @@ export type GenealogyRelationType =
   | 'adopted'
   | 'foster'
   | 'sealing'
+  | 'step'
+  | 'guardian'
   | 'other';
 
 export interface GenealogyRelation {
+  id?: string;
   type: GenealogyRelationType;
   personIds: string[];
+  parentIds?: string[];
+  childIds?: string[];
   familyId?: string;
   subtype?: string;
   startDate?: string;

@@ -25,9 +25,10 @@ function allowRequest(key: string) {
 
 export function createGedflowMcpServer(secret: string) {
   const server = new McpServer({ name: "gedflow", version: "0.1.0" });
-  const tool = (name: string, description: string, schema: z.ZodObject<any>, write: boolean,
-    operation: (userId: string, input: any, actor?: HistoryActor) => Promise<unknown>) => {
-    server.registerTool(name, { description, inputSchema: schema,
+  const tool = <Shape extends z.ZodRawShape, Config extends z.core.$ZodObjectConfig>(
+    name: string, description: string, schema: z.ZodObject<Shape, Config>, write: boolean,
+    operation: (userId: string, input: z.output<typeof schema>, actor?: HistoryActor) => Promise<unknown>) => {
+    server.registerTool<z.ZodRawShape, typeof schema>(name, { description, inputSchema: schema,
       annotations: { readOnlyHint: !write, destructiveHint: false, idempotentHint: write, openWorldHint: false } }, async input => {
       try {
         // Validate every tool invocation, including revocation and expiration.

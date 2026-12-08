@@ -4,11 +4,14 @@ import { fromCanonicalGenealogyTree, toCanonicalGenealogyTree, type CanonicalGen
 import { normalizeChartData } from "./chart-data";
 import type { LayoutTreeDto } from "../layout/layout-protocol";
 import { gedflowAbout } from '@gedflow/api/domain/gedflow-format';
+import { relationshipTypeDefinitionsSchema } from '@gedflow/api/domain/relationship-types';
+import { readRelationshipTypeDefinitions, type RelationshipTypeDefinition } from './relationship-type-definitions';
 
-export type GedflowExportOptions = { title?: string; layout?: LayoutTreeDto; history?: unknown };
+export type GedflowExportOptions = { title?: string; layout?: LayoutTreeDto; history?: unknown; relationshipTypes?: RelationshipTypeDefinition[] };
 
 export function parseGedflowJson(input: unknown): Data {
   if (Array.isArray(input)) return normalizeChartData(input);
+  readRelationshipTypeDefinitions(input);
 
   const v3 = gedflowJsonV3Schema.safeParse(input);
   if (v3.success) return normalizeChartData(fromCanonicalGenealogyTree({ ...v3.data, title: v3.data.tree.title } as unknown as CanonicalGenealogyTree));
@@ -54,7 +57,9 @@ export function createGedflowJson(data: Data, options: GedflowExportOptions = {}
     format: "gedflow" as const,
     version: 3 as const,
     about: gedflowAbout,
-    tree: { title: canonical.title },
+    tree: { title: canonical.title, ...(options.relationshipTypes === undefined ? {} : {
+      relationshipTypes: relationshipTypeDefinitionsSchema.parse(options.relationshipTypes),
+    }) },
     people: canonical.people,
     relationships: canonical.relationships,
     images: canonical.images,

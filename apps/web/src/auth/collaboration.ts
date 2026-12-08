@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Presence } from '@gedflow/api/services/collaboration';
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'http://localhost:3000';
+type CollaborationSource = { treeId: string; userId: string };
 export function useCollaboration(treeId: string | null, userId: string | undefined, selected: string | null, viewer: boolean,
-  beforeSelect: () => Promise<unknown>, onChange: (revision: number, role: string) => Promise<void>, onRevoked: () => void) {
+  beforeSelect: () => Promise<unknown>, onChange: (revision: number, role: string, source: CollaborationSource) => Promise<void>, onRevoked: (source: CollaborationSource) => void) {
   const [connectionId] = useState(() => crypto.randomUUID());
   const [connected, setConnected] = useState(false);
   const [presence, setPresence] = useState<Presence[]>([]);
@@ -12,13 +13,14 @@ export function useCollaboration(treeId: string | null, userId: string | undefin
   callbacks.current = { beforeSelect, onChange, onRevoked };
   useEffect(() => {
     if (!treeId || !userId) return;
+    const source = { treeId, userId };
     let disposed = false;
     const stream = new EventSource(`${serverUrl}/collaboration/${treeId}?connection=${connectionId}`, { withCredentials: true });
     stream.onmessage = event => {
       if (disposed) return;
       const message = JSON.parse(event.data);
-      if (message.type === 'revoked') { stream.close(); setConnected(false); setHeld(null); setPresence([]); callbacks.current.onRevoked(); return; }
-      if (message.type === 'state') { setConnected(true); setPresence(message.presence); void callbacks.current.onChange(message.revision, message.role); }
+      if (message.type === 'revoked') { stream.close(); setConnected(false); setHeld(null); setPresence([]); callbacks.current.onRevoked(source); return; }
+      if (message.type === 'state') { setConnected(true); setPresence(message.presence); void callbacks.current.onChange(message.revision, message.role, source); }
     };
     stream.onerror = () => { setConnected(false); setHeld(null); };
     return () => { disposed = true; stream.close(); setConnected(false); setHeld(null); setPresence([]); };

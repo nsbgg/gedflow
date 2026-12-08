@@ -25,7 +25,7 @@ describe("manual person creation", () => {
   test("preserves complete creation details, dates, locations, notes and card image through JSON", () => {
     const draft = { ...emptyPersonDraft(), name: "Complete example", gender: "O" as const,
       birthday: "01.02.1900", birthPlace: "Berlin", birthLocation: { latitude: 52.52, longitude: 13.4 },
-      deceased: true, deathDate: "03.04.1980", deathPlace: "Hamburg", notes: "Example note",
+      deceased: true, lifeStatus: 'deceased' as const, deathDate: "03.04.1980", deathPlace: "Hamburg", notes: "Example note",
       images: [{ id: "image-1", name: "Portrait", src: "data:image/png;base64,example" }], primaryImageId: "image-1" };
     const { data } = addManualPerson([], draft);
     const restored = parseGedflowJson(createGedflowJson(data))[0]!;
@@ -67,7 +67,7 @@ describe("manual person creation", () => {
   test("editing shared fields preserves imported event annotations and hidden death fields", () => {
     const person = createManualPerson("Example", "U");
     person.data.events = [{ type: "BIRT", date: "1900", sources: ["source-1"] }, { type: "OCCU", value: "Teacher" }];
-    const updated = applyPersonDraft(person, { ...emptyPersonDraft(), name: "Example", birthday: "01.01.1901", deathDate: "1980", deceased: false });
+    const updated = applyPersonDraft(person, { ...emptyPersonDraft(), name: "Example", birthday: "01.01.1901", deathDate: "1980", deceased: false, lifeStatus: 'living' });
     expect(updated.data.living).toBe(true);
     expect(updated.data.deathDate).toBe("1980");
     expect(updated.data.events).toContainEqual(expect.objectContaining({ type: "BIRT", date: "01.01.1901", sources: ["source-1"] }));

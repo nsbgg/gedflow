@@ -3,7 +3,8 @@ import htmlContSetup from "../renderers/html"
 import { removeToAddFromData } from "../store/edit"
 import createStore from "../store/store"
 import view from "../renderers/view"
-import { updateRelationshipHighlights } from "../renderers/view-links"
+import updateLinks, { updateRelationshipHighlights } from "../renderers/view-links"
+import type { RelationshipTypeDefinition } from '../utils/relationship-type-definitions'
 import editTree, { EditTree } from "./edit"
 import linkSpouseText from "../features/link-spouse-text"
 import autocomplete from "../features/autocomplete"
@@ -61,6 +62,7 @@ export class Chart {
 
   editTreeInstance: EditTree | null
   selectedPersonId: string | null
+  relationshipTypes: RelationshipTypeDefinition[] = []
 
 
   constructor(cont: HTMLElement | string, data: Data, options: ChartOptions = {}) {
@@ -104,7 +106,7 @@ export class Chart {
   private setOnUpdate() {
     this.store.setOnUpdate((props?: ViewProps) => {
       if (this.beforeUpdate) this.beforeUpdate(props)
-      props = Object.assign({transition_time: this.store.state.transition_time, selected_person_id: this.selectedPersonId}, props || {})
+      props = Object.assign({transition_time: this.store.state.transition_time, selected_person_id: this.selectedPersonId, relationship_types: this.relationshipTypes}, props || {})
       if (this.is_card_html) props = Object.assign({}, props || {}, {cardHtml: true})
       view(this.store.getTree()!, this.svg, this.getCard!(), props || {})
       if (this.linkSpouseText) linkSpouseText(this.svg, this.store.getTree()!, Object.assign({}, props || {}, {linkSpouseText: this.linkSpouseText, node_separation: this.store.state.node_separation!}))
@@ -468,6 +470,14 @@ export class Chart {
     this.selectedPersonId = id
     const tree = this.store.getTree()
     if (tree) updateRelationshipHighlights(this.svg, tree, id)
+    return this
+  }
+
+  /** Repaint relationship designs without recalculating the family layout. */
+  setRelationshipTypes(definitions: RelationshipTypeDefinition[]) {
+    this.relationshipTypes = definitions
+    const tree = this.store.getTree()
+    if (tree) updateLinks(this.svg, tree, { transition_time: 0, selected_person_id: this.selectedPersonId, relationship_types: definitions })
     return this
   }
 

@@ -73,7 +73,7 @@ describe("GedFlow history import", () => {
     const initial = createGedflowJson([selected]);
     const tree = await caller.tree.create({ title: "Full details", data: initial });
     const { person, data } = addManualPerson([selected], { ...emptyPersonDraft(), name: "New parent", gender: "NB",
-      birthday: "01.02.1900", birthPlace: "Berlin", deceased: true, deathDate: "03.04.1980", notes: "Example note",
+      birthday: "01.02.1900", birthPlace: "Berlin", deceased: true, lifeStatus: "deceased", deathDate: "03.04.1980", notes: "Example note",
       images: [{ id: "test-image", src: "data:image/png;base64,example", name: "Portrait" }], primaryImageId: "test-image",
     }, { personId: selected.id, type: "parent", startDate: "01.01.1920" });
     const document = createGedflowJson(data);

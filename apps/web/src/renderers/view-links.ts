@@ -5,14 +5,19 @@ import { ViewProps } from "./view"
 import { Tree } from "../layout/calculate-tree"
 import { Link } from "../layout/create-links"
 import { LinkSelection } from "../types/view"
+import { createRelationshipPathStyleResolver, createFocusedOtherLinks, getRelationshipPathDash } from './relationship-path-style'
 import {
   getRelationshipHighlightTier,
   getSecondaryBusChildIds,
   getSecondaryRelatedPersonIds,
   shouldHighlightWholeSecondaryBus,
+  getRelationshipHighlightAppearance,
+  findRelationshipBusBranch,
+  type RelationshipPathAppearance,
 } from "./relationship-highlights"
 
 export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProps = {}) {
+  const pathStyle = createRelationshipPathStyleResolver(tree.data_stash, props.relationship_types || [])
   const redrawPeople = props.redraw_person_ids ? new Set(props.redraw_person_ids) : null
   const shouldUpdate = (link: Link) => !redrawPeople || Boolean(link.person_ids?.some(id => redrawPeople.has(id)))
   const links_data_dct = tree.graph_links
@@ -22,6 +27,7 @@ export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProp
       return acc
     }, {})
   const links_data: Link[] = Object.values(links_data_dct)
+  links_data.push(...createFocusedOtherLinks(tree, links_data, props.relationship_types || []))
   const link: LinkSelection = d3
     .select(svg)
     .select(".links_view")
@@ -54,12 +60,26 @@ export default function updateLinks(svg: SVGElement, tree: Tree, props: ViewProp
 
   function linkUpdate(this: SVGPathElement, d: Link) {
     const path = d3.select(this).interrupt("path");
+    const design = pathStyle(d)
+    if (design) {
+      this.style.setProperty('--relationship-path-color', design.color!);
+      this.style.setProperty('--relationship-path-width', `${design.width}px`);
+      path.attr('stroke-linecap', 'round');
+    } else {
+      this.style.removeProperty('--relationship-path-color');
+      this.style.removeProperty('--relationship-path-width');
+      path.attr('stroke-linecap', null);
+    }
     const delay = props.initial ? calculateDelay(tree, d, props.transition_time!) : 0
     const nextPath = createPath(d, false, Boolean(tree.show_all_people))
-    const nextDash = d.spouse ? (d.status === 'divorced' ? "7 5" : d.status === 'partnership' ? "2 4" : null) : null
-    if (path.attr("d") === nextPath && path.attr("stroke-dasharray") === nextDash && path.style("opacity") === "1") return
-    if (props.transition_time === 0) path.attr("d", nextPath).attr("stroke-dasharray", nextDash).style("opacity", 1)
-    else path.transition('path').duration(props.transition_time!).delay(delay).attr("d", nextPath).attr("stroke-dasharray", nextDash).style("opacity", 1)
+    const nextDash = design ? getRelationshipPathDash(design)
+      : d.spouse ? (d.status === 'divorced' ? "7 5" : d.status === 'partnership' ? "2 4" : null) : null
+    // Keep source appearance separate from selection overrides, including during geometry transitions.
+    path.attr('data-relationship-dash', nextDash).attr('data-relationship-width', design?.width || 1)
+      .attr('data-relationship-cap', design ? 'round' : 'butt').attr('stroke-dasharray', nextDash)
+    if (path.attr("d") === nextPath && path.style("opacity") === "1") return
+    if (props.transition_time === 0) path.attr("d", nextPath).style("opacity", 1)
+    else path.transition('path').duration(props.transition_time!).delay(delay).attr("d", nextPath).style("opacity", 1)
   }
 
   function linkExit(this: SVGPathElement, d: unknown | Link) {
@@ -157,7 +177,7 @@ export function updateRelationshipHighlights(svg: SVGElement, tree: Tree, select
   const linksView = d3.select(svg).select<SVGGElement>(".links_view")
   const currentLinkIds = tree.graph_links ? new Set(tree.graph_links.map(link => link.id)) : null
   const baseLinks = linksView.selectAll<SVGPathElement, Link>("path.link")
-    .filter(function(d) { return currentLinkIds ? currentLinkIds.has(d.id) : !this.classList.contains("link-exiting") })
+    .filter(function(d) { return currentLinkIds ? currentLinkIds.has(d.id) || (d.kind === 'other' && !this.classList.contains('link-exiting')) : !this.classList.contains("link-exiting") })
   const secondaryPersonIds = selectedPersonId
     ? getSecondaryRelatedPersonIds(tree, selectedPersonId)
     : new Set<string>()
@@ -177,22 +197,36 @@ export function updateRelationshipHighlights(svg: SVGElement, tree: Tree, select
     // complete bus represents their relationship to the children.
     return d.kind !== "bus" || !d.highlight_paths || shouldHighlightWholeSecondaryBus(d, selectedPersonId, secondaryPersonIds)
   }
+  const original = new Map<Link, RelationshipPathAppearance>();
+  baseLinks.each(function(d) {
+    original.set(d, { width: Number(this.getAttribute('data-relationship-width')) || 1,
+      dash: this.getAttribute('data-relationship-dash'), cap: this.getAttribute('data-relationship-cap') || 'butt' });
+  });
+  const appearance = (d: Link, tier: 'direct' | 'secondary' | 'none', childId?: string) => {
+    // A shared bus may be neutral while its individual child branches have distinct designs.
+    const branch = childId && d.kind === 'bus' ? findRelationshipBusBranch(d, baseLinks.data(), childId) : undefined;
+    return getRelationshipHighlightAppearance(original.get(branch || d)!, tier);
+  };
   baseLinks
     .classed("relationship-related", isDirectlyRelated)
     .classed("relationship-related-secondary", isSecondarilyRelated)
+    .each(function(d) {
+      const style = appearance(d, isDirectlyRelated(d) ? 'direct' : isSecondarilyRelated(d) ? 'secondary' : 'none');
+      d3.select(this).attr('stroke-dasharray', style.dash).attr('stroke-linecap', style.cap)
+        .style('--relationship-highlight-width', `${style.width}px`);
+    });
   linksView.selectAll("g.relationship-highlight-layer, g.relationship-secondary-highlight-layer").remove()
   if (!selectedPersonId) return
 
   const secondaryBusSegments = baseLinks.data().flatMap(d =>
     getSecondaryBusChildIds(d, selectedPersonId, secondaryPersonIds)
-      .map(personId => ({ personId, path: d.highlight_paths?.[personId] })))
-      .filter((segment): segment is { personId: string; path: string } => Boolean(segment.path))
+      .flatMap(personId => { const path = d.highlight_paths?.[personId]; return path ? [{ personId, path, style: appearance(d, 'secondary', personId) }] : []; }))
 
   if (secondaryBusSegments.length > 0) {
     const secondaryLayer = linksView.append("g")
       .attr("class", "relationship-secondary-highlight-layer")
       .attr("pointer-events", "none")
-    secondaryLayer.selectAll<SVGPathElement, { personId: string; path: string }>("path.relationship-secondary-highlight-path")
+    secondaryLayer.selectAll<SVGPathElement, typeof secondaryBusSegments[number]>("path.relationship-secondary-highlight-path")
       .data(secondaryBusSegments)
       .enter()
       .append("path")
@@ -200,6 +234,9 @@ export function updateRelationshipHighlights(svg: SVGElement, tree: Tree, select
       .attr("data-person-id", segment => segment.personId)
       .attr("d", segment => segment.path)
       .attr("fill", "none")
+      .attr('stroke-dasharray', segment => segment.style.dash)
+      .style('stroke-linecap', segment => segment.style.cap)
+      .style('--relationship-highlight-width', segment => `${segment.style.width}px`)
   }
 
   const related = baseLinks.filter(d => {
@@ -228,11 +265,13 @@ export function updateRelationshipHighlights(svg: SVGElement, tree: Tree, select
     if (!pathData) return
     const pathId = `relationship-highlight-path-${index}`
     const group = layer.append("g").attr("class", "relationship-highlight")
+    const style = appearance(d, 'direct', isSelectedChildBus(d) ? selectedPersonId : undefined);
     group.append("path")
       .attr("id", pathId).attr("class", "relationship-highlight-path")
-      .attr("d", pathData).attr("fill", "none").attr("pathLength", 1)
-      .attr("stroke", "#c7f56a").attr("stroke-width", 4)
-      .attr("stroke-linecap", "round").attr("stroke-linejoin", "round")
+      .attr("d", pathData).attr("fill", "none")
+      .attr("stroke", "#c7f56a").attr("stroke-width", style.width)
+      .attr('stroke-dasharray', style.dash)
+      .attr("stroke-linecap", style.cap).attr("stroke-linejoin", "round")
       // Keep the relationship line crisp and visibly green. The glow is
       // reserved for the animated point, otherwise the filtered stroke can
       // visually wash out against the white base relation.

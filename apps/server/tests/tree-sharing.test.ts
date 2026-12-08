@@ -2,6 +2,7 @@ import { beforeAll, afterAll, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { CanonicalDocument } from '@gedflow/api/services/tree-document';
 const directory = mkdtempSync(join(tmpdir(), 'gedflow-sharing-'));
 process.env.DATABASE_URL = `file:${join(directory, 'test.db').replaceAll('\\', '/')}`;
 process.env.BETTER_AUTH_SECRET = 'synthetic-sharing-secret-never-production-123456';
@@ -13,7 +14,9 @@ const { layoutSnapshot } = await import('@gedflow/db/schema/genealogy');
 const { exportAccountData } = await import('@gedflow/api/services/account-data');
 const { connectCollaborator, disconnectCollaborator, collaborationPresence, selectCollaborativePerson, collaborativeWrite } = await import('@gedflow/api/services/collaboration');
 const { parseGedflowJson } = await import('../../web/src/utils/gedflow-json');
-const client = (db as any).$client;
+const { viewerDocument } = await import('@gedflow/api/services/tree-access');
+const { canonicalDocument } = await import('@gedflow/api/services/tree-document');
+const client = db.$client;
 const caller = (id: string) => appRouter.createCaller({ auth: null, session: { user: { id } }, headers: new Headers() } as any);
 const owner = caller('owner'), editor = caller('editor'), viewer = caller('viewer'), stranger = caller('stranger');
 const person = (id: string, living?: boolean, birthday?: string) => ({ id, gender: 'U' as const, ...(living === undefined ? {} : { isLiving: living }), names: [{ type: 'birth', value: `${id} PRIVATE NAME`, customLeak: 'private metadata' }], events: birthday ? [{ type: 'BIRT', date: birthday }] : [], notes: ['private note'], residences: [], media: [], rawData: {} });
@@ -34,7 +37,8 @@ test('invitations are owner-only, hashed, email-bound, expiring and single-use',
   await expect(stranger.sharing.invite({ treeId, email: 'stranger@example.test', role: 'editor' })).rejects.toThrow('not found');
   const invite = await owner.sharing.invite({ treeId, email: 'viewer@example.test', role: 'viewer' });
   const stored = await client.execute({ sql: 'SELECT token_hash FROM genealogy_tree_invitation WHERE id=?', args: [invite.id] });
-  expect(stored.rows[0].token_hash).not.toBe(invite.token);
+  expect(stored.rows).toHaveLength(1);
+  expect(stored.rows[0]!.token_hash).not.toBe(invite.token);
   expect(JSON.stringify(await owner.sharing.list({ treeId }))).not.toContain(invite.token);
   await expect(editor.sharing.accept({ token: invite.token })).rejects.toThrow('invited account');
   expect(await viewer.sharing.accept({ token: invite.token })).toEqual({ treeId, role: 'viewer' });
@@ -61,6 +65,58 @@ test('viewer delivery removes private records, embedded snapshots and historical
   await expect(viewer.tree.historyDetail({ treeId, revision: 0 })).rejects.toThrow('not found');
   await expect(viewer.sharing.list({ treeId })).rejects.toThrow();
   expect(await viewer.tree.delete({ id: treeId })).toEqual({ deleted: false });
+});
+
+test('viewer delivery honors explicit life states over age, death data and stale raw flags', () => {
+  const document = { ...data, relationships: [], people: [
+    { ...person('manual-unknown', false, '01 JAN 1800'), lifeStatus: 'unknown', rawData: { lifeStatus: 'deceased', living: false }, events: [{ type: 'BIRT', date: '01 JAN 1800' }, { type: 'DEAT', date: '01 JAN 1880' }] },
+    { ...person('manual-living', false, '01 JAN 1800'), lifeStatus: 'living' },
+    { ...person('manual-deceased', true, '01 JAN 2000'), lifeStatus: 'deceased' },
+    person('automatic-living', undefined, '01 JAN 2000'),
+  ] };
+  const visible = viewerDocument(document);
+  expect(visible.people.map(person => person.id)).toEqual(['manual-deceased']);
+  expect(JSON.stringify(visible)).not.toContain('manual-unknown PRIVATE NAME');
+  expect(parseGedflowJson(visible)[0]!.data.living).toBe(false);
+  expect(canonicalDocument.safeParse({ ...document, people: [{ ...document.people[0], lifeStatus: 'invalid' }] }).success).toBe(false);
+});
+
+test('account tree saves retain canonical life selections and reject invalid states', async () => {
+  const document = { ...data, version: 2 as const, images: [], relationships: [], people: [
+    { ...person('chosen-living', false), lifeStatus: 'living' },
+    { ...person('chosen-unknown', true), lifeStatus: 'unknown' },
+    { ...person('chosen-deceased', true), lifeStatus: 'deceased' },
+  ] } satisfies CanonicalDocument;
+  const created = await owner.tree.create({ title: 'Life status storage', data: document });
+  const stored = await owner.tree.get({ id: created.id });
+  const restored = parseGedflowJson(stored!.data);
+  expect(restored.map(person => person.data.lifeStatus)).toEqual(['living', 'unknown', 'deceased']);
+  expect(restored.map(person => person.data.living)).toEqual([true, undefined, false]);
+  // Normalized rows are a second storage representation consumed by downstream
+  // genealogy queries; top-level selections must override stale/missing raw flags.
+  const rows = (await client.execute({ sql: 'SELECT id, is_living, custom_data FROM genealogy_person WHERE tree_id=?', args: [created.id] })).rows;
+  for (const [id, lifeStatus, isLiving] of [['chosen-living', 'living', true], ['chosen-unknown', 'unknown', null], ['chosen-deceased', 'deceased', false]] as const) {
+    const row = rows.find(row => row.id === `${created.id}:person:${id}`)!;
+    expect(row.is_living).toBe(isLiving === null ? null : isLiving ? 1 : 0);
+    const customData = JSON.parse(String(row.custom_data));
+    expect(customData).toMatchObject({ lifeStatus });
+    if (lifeStatus === 'unknown') expect(customData).not.toHaveProperty('living');
+  }
+  await expect(owner.tree.update({ id: created.id, expectedRevision: stored!.revision,
+    // Deliberately send an invalid external payload to exercise server validation.
+    data: { ...document, people: [{ ...document.people[0], lifeStatus: 'invalid' }] } as unknown as CanonicalDocument })).rejects.toThrow();
+  await owner.tree.updatePerson({ treeId: created.id, personId: 'chosen-unknown', isLiving: false,
+    expectedRevision: stored!.revision, requestId: crypto.randomUUID() });
+  const changed = await owner.tree.get({ id: created.id });
+  expect(parseGedflowJson(changed!.data).find(person => person.id === 'chosen-unknown')!.data.lifeStatus).toBe('deceased');
+  await owner.tree.updatePerson({ treeId: created.id, personId: 'chosen-unknown', isLiving: true,
+    expectedRevision: changed!.revision, requestId: crypto.randomUUID() });
+  const madeLiving = await owner.tree.get({ id: created.id });
+  expect(parseGedflowJson(madeLiving!.data).find(person => person.id === 'chosen-unknown')!.data.lifeStatus).toBe('living');
+  const fresh = await owner.tree.createPerson({ treeId: created.id, expectedRevision: madeLiving!.revision,
+    requestId: crypto.randomUUID(), name: 'Explicit creation', isLiving: false });
+  expect(fresh.person).toMatchObject({ lifeStatus: 'deceased', isLiving: false, rawData: { lifeStatus: 'deceased', living: false } });
+  expect(await owner.tree.delete({ id: created.id })).toEqual({ deleted: true });
 });
 
 test('editors collaborate with revision conflicts and attribution; downgrades and revocation apply immediately', async () => {

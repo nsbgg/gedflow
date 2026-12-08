@@ -4,7 +4,11 @@ import { hasOnlyRemovedRelationships, hasOnlyChangedPartners } from "./layout-ch
 
 let accelerator: Promise<CrossingAccelerator> | undefined;
 let routeCounter: ReturnType<typeof createRouteCounter> | undefined;
-import type { Data } from "../../web/src/types/data";
+// Keep the runtime worker boundary independent of the frontend TS project.
+type Data = Array<Record<string, any> & {
+    id: string;
+    rels: { parents: string[]; spouses: string[]; children: string[] };
+}>;
 type LayoutOptions = {
     main_id: string;
     show_all_people: boolean;

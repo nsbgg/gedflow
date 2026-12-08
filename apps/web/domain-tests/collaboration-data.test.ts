@@ -18,3 +18,11 @@ test('shared geometry keeps its family model but excludes private record metadat
   expect(collaborationLayoutData(other)).toEqual(shared);
   expect(data).toEqual(before);
 });
+
+test('shared layout transport retains edited relationship status and explicit parent/child roles', () => {
+  const data: Data = [
+    { id: 'a', data: { gender: 'U', relations: [{ id: 'couple', type: 'partner', personIds: ['a', 'b'], familyId: 'couple', subtype: 'divorced', events: [{ type: 'MARR' }] }] }, rels: { parents: [], spouses: ['b'], children: [] } },
+    { id: 'b', data: { gender: 'U' }, rels: { parents: [], spouses: ['a'], children: [] } },
+  ];
+  expect(toObservableFamilyModel(collaborationLayoutData(data))).toEqual(toObservableFamilyModel(data));
+});

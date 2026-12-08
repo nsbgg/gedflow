@@ -1,7 +1,7 @@
 import type { Data, GenealogyRelation } from "../types/data";
 import { getInitialMainId } from "./import-layout";
 
-const parentChildTypes = new Set(["parent-child", "birth", "adopted", "foster", "sealing"]);
+const parentChildTypes = new Set(["parent-child", "parent_child", "birth", "adopted", "foster", "sealing", "step", "guardian"]);
 
 /** Remove the person and explicit family metadata without connecting their relatives to each other. */
 export function removePersonFromTree(before: Data, personId: string, mainId: string) {
@@ -14,11 +14,14 @@ export function removePersonFromTree(before: Data, personId: string, mainId: str
     const ids = relation.personIds.filter(id => remainingIds.has(id));
     if (ids.length < 2) return null;
     if (parentChildTypes.has(relation.type)) {
-      const children = new Set(relation.personIds.filter(id => byId.get(id)?.rels.parents.some(parent => relation.personIds.includes(parent))));
+      const children = new Set(relation.childIds || relation.personIds.filter(id => byId.get(id)?.rels.parents.some(parent => relation.personIds.includes(parent))));
       // Without a surviving parent, siblings must remain independent people, not become partners.
       if (!ids.some(id => children.has(id)) || !ids.some(id => !children.has(id))) return null;
     }
-    return { ...relation, personIds: ids };
+    return { ...relation, personIds: ids,
+      ...(relation.parentIds ? { parentIds: relation.parentIds.filter(id => remainingIds.has(id)) } : {}),
+      ...(relation.childIds ? { childIds: relation.childIds.filter(id => remainingIds.has(id)) } : {}),
+    };
   };
   const data: Data = before.filter(person => person.id !== personId).map(person => ({
     ...person,

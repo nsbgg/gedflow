@@ -573,28 +573,28 @@
 }
 
 .f3 .link {
-  stroke: #696969;
+  stroke: var(--relationship-path-color, #696969);
+  stroke-width: var(--relationship-path-width, 1px);
   transition: stroke-width 0.2s ease-in-out;
   vector-effect: non-scaling-stroke;
 }
 
 .f3 .link.f3-path-to-main {
-  stroke-width: 1px;
+  stroke-width: var(--relationship-path-width, 1px);
 }
 
 .f3 .link.relationship-related {
   stroke: #c7f56a;
-  stroke-width: 3px;
+  stroke-width: var(--relationship-highlight-width, 4px);
   opacity: 1;
 }
 
 .f3 .link.relationship-related-secondary,
 .f3 .relationship-secondary-highlight-path {
   stroke: #cecece;
-  stroke-width: 2.5px;
+  stroke-width: var(--relationship-highlight-width, 2.5px);
   opacity: 1;
   vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
   stroke-linejoin: round;
 }
 

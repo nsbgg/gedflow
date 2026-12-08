@@ -1,0 +1,24 @@
+.relationship-type-settings { min-width: 0; }
+.relationship-type-settings h3 { margin: 0 0 .65rem; font-size: 1.05rem; }
+.relationship-type-settings p { font-size: .85rem; line-height: 1.5; color: var(--color-muted-foreground, #a5ada6); }
+.relationship-type-list { list-style: none; margin: .65rem 0; padding: 0; }
+.relationship-type-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .4rem 0; border-bottom: 1px solid #343c35; }
+.relationship-type-list li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.relationship-type-list strong, .relationship-type-list small { display: block; }
+.relationship-type-list strong { font-size: .85rem; line-height: 1.35; }
+.relationship-type-list small { margin-top: .1rem; color: #a5ada6; font-size: .7rem; line-height: 1.35; }
+.relationship-type-list .relationship-type-actions { flex-wrap: nowrap; gap: .2rem; }
+.relationship-type-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.relationship-type-form label { display: grid; gap: .35rem; margin-bottom: .75rem; }
+.relationship-type-form input { width: 100%; min-width: 0; box-sizing: border-box; }
+.relationship-type-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.relationship-type-form legend { font-weight: 600; margin-bottom: .75rem; }
+.relationship-type-form input { padding: .7rem .8rem; color: var(--gf-text, #f2f4f0); background: var(--gf-ground, #151715); border: 1px solid #6b7568; border-radius: .45rem; font: inherit; }
+.relationship-type-form input:focus-visible { outline: 2px solid #a8d46f; outline-offset: 2px; }
+.relationship-type-actions > button { flex: 1; }
+.relationship-type-actions > .relationship-type-icon-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; padding: 0; }
+.relationship-type-icon-button svg { width: 1rem; height: 1rem; }
+.relationship-type-list .relationship-type-actions > .relationship-type-icon-button { flex-basis: 28px; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border-color: transparent; background: transparent; }
+.relationship-type-list .relationship-type-icon-button svg { flex: 0 0 14px; width: 14px; height: 14px; }
+@media (pointer: coarse) { .relationship-type-list .relationship-type-actions > .relationship-type-icon-button { flex-basis: 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
+.relationship-type-error { color: #ffb4ae !important; }

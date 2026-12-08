@@ -5,6 +5,7 @@ import { mcpTokensRouter } from "./mcp-tokens";
 import { accountRouter } from './account';
 import { sharingRouter } from './sharing';
 import { collaborationRouter } from './collaboration';
+import { statisticsRouter } from './statistics';
 
 export const appRouter = router({
   healthCheck: publicProcedure.query(() => {
@@ -22,5 +23,6 @@ export const appRouter = router({
   account: accountRouter,
   sharing: sharingRouter,
   collaboration: collaborationRouter,
+  statistics: statisticsRouter,
 });
 export type AppRouter = typeof appRouter;

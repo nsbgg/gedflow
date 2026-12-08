@@ -118,10 +118,11 @@ async function editTree<T extends Record<string, unknown>>(userId: string, opera
 export function createPerson(userId: string, raw: z.input<typeof createPersonInput>, actor?: HistoryActor) {
     const input = createPersonInput.parse(raw);
     return editTree(userId, "create_person", input, document => {
-        const person = { id: crypto.randomUUID(), gender: input.gender, isLiving: input.isLiving,
+        const lifeStatus = input.isLiving === undefined ? undefined : input.isLiving ? 'living' as const : 'deceased' as const;
+        const person = { id: crypto.randomUUID(), gender: input.gender, isLiving: input.isLiving, lifeStatus,
             names: [{ value: input.name, type: "birth" }], notes: input.notes,
             events: input.birthDate || input.birthPlace ? [{ type: "BIRT", date: input.birthDate || "", place: input.birthPlace || "" }] : [],
-            residences: [], media: [], rawData: {},
+            residences: [], media: [], rawData: input.isLiving === undefined ? {} : { lifeStatus, living: input.isLiving },
         };
         document.people.push(person);
         return { person, layoutChanged: true };
@@ -137,8 +138,11 @@ export function updatePerson(userId: string, raw: z.input<typeof updatePersonInp
             person.names = [{ ...person.names[0], value: input.name, type: person.names[0]?.type || "birth" }, ...person.names.slice(1)];
         if (input.gender !== undefined)
             person.gender = input.gender;
-        if (input.isLiving !== undefined)
+        if (input.isLiving !== undefined) {
             person.isLiving = input.isLiving;
+            person.lifeStatus = input.isLiving ? 'living' : 'deceased';
+            person.rawData = { ...person.rawData, lifeStatus: person.lifeStatus, living: input.isLiving };
+        }
         if (input.notes !== undefined)
             person.notes = input.notes;
         return { person, layoutChanged: input.gender !== undefined };

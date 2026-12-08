@@ -1,5 +1,6 @@
 import type { Data, Datum, GenealogyRelation } from "../types/data";
 import { normalizeGender, type Gender } from "@gedflow/api/domain/gender";
+import { fromCanonicalGenealogyTree, toCanonicalGenealogyTree, type CanonicalRelationship } from '../domain/genealogy-model';
 
 type GedcomEvent = {
   type: string;
@@ -26,7 +27,7 @@ type ParsedPerson = ParsedRecord & { data: Record<string, unknown>; rels: Datum[
 type ParsedFamily = ParsedRecord & { spouses: string[]; children: string[] };
 type CurrentRecord = { type: "person"; value: ParsedPerson } | { type: "family"; value: ParsedFamily } | null;
 
-const personEventTags = new Set(["BIRT", "DEAT", "BURI", "CHR", "BAPM", "ADOP", "GRAD", "CONF", "EMIG", "IMMI", "NATU", "CENS", "PROB", "WILL", "RESI", "OCCU", "EDUC", "RETI"]);
+const personEventTags = new Set(["BIRT", "DEAT", "BURI", "CHR", "BAPM", "ADOP", "GRAD", "CONF", "EMIG", "IMMI", "NATU", "CENS", "PROB", "WILL", "RESI", "OCCU", "EDUC", "RETI", "EVEN", "FACT", "RELI", "DSCR", "NATI", "CAST", "TITL", "CREM", "BARM", "BASM", "ORDN", "FCOM", "BLES", "CHRA"]);
 const familyEventTags = new Set(["MARR", "DIV", "ANUL", "ENGA", "MARB", "MARC", "_MARR"]);
 
 function cleanId(value: string) { return value.replace(/^@|@$/g, ""); }
@@ -62,12 +63,16 @@ export function parseGedcom(gedText: string): Data {
   let currentNote = "";
   let currentFamilyLink: FamilyLink | null = null;
   let currentPersonImage: { src: string; name: string } | null = null;
+  let inHeader = false;
+  let hasRelationshipExtension = false;
+  const exportedRelationships: CanonicalRelationship[] = [];
 
   for (const line of gedText.split(/\r?\n/)) {
     const parsed = parseLine(line);
     if (!parsed) continue;
 
     if (parsed.level === 0) {
+      inHeader = parsed.tag === 'HEAD';
       currentEvent = null;
       currentNote = "";
       currentFamilyLink = null;
@@ -83,6 +88,19 @@ export function parseGedcom(gedText: string): Data {
       } else current = null;
     }
 
+    if (inHeader && parsed.level === 1 && parsed.tag === '_GEDFLOW_RELATIONSHIPS') hasRelationshipExtension = parsed.value === '1';
+    if (inHeader && parsed.level === 1 && parsed.tag === '_GEDFLOW_RELATIONSHIP') {
+      let relation: CanonicalRelationship;
+      try { relation = JSON.parse(parsed.value); } catch { throw new Error('Invalid GedFlow relationship data in GEDCOM.'); }
+      if (!relation || typeof relation.id !== 'string' || !relation.id || !['partner', 'parent_child', 'guardian', 'other'].includes(relation.type)
+        || !Array.isArray(relation.personIds) || !Array.isArray(relation.childIds) || ![...relation.personIds, ...relation.childIds].every(id => typeof id === 'string')
+        || !Array.isArray(relation.events) || relation.subtype !== undefined && typeof relation.subtype !== 'string'
+        || relation.startDate !== undefined && typeof relation.startDate !== 'string' || relation.endDate !== undefined && typeof relation.endDate !== 'string') {
+        throw new Error('Invalid GedFlow relationship data in GEDCOM.');
+      }
+      exportedRelationships.push({ ...relation, source: ['gedcom', 'json', 'inferred', 'user'].includes(relation.source) ? relation.source : 'json' });
+    }
+
     if (!current) continue;
     current.value.rawGedcom.push(line);
     const record = current.value;
@@ -92,12 +110,30 @@ export function parseGedcom(gedText: string): Data {
       if (parsed.level === 1) currentPersonImage = null;
       if (parsed.level === 1 && !personEventTags.has(parsed.tag)) currentEvent = null;
       if (parsed.level === 1 && parsed.tag !== "FAMC") currentFamilyLink = null;
-      if (parsed.level === 1 && parsed.tag === "NAME") person.data.name = parsed.value;
+      if (parsed.level === 1 && parsed.tag === "NAME") {
+        if (!Array.isArray(person.data.names)) person.data.names = [];
+        (person.data.names as Array<Record<string, unknown>>).push({ value: parsed.value, type: 'birth', original: parsed.value });
+        person.data.name ||= parsed.value;
+      }
+      else if (parsed.level === 2 && parsed.tag === 'TYPE' && !currentEvent && Array.isArray(person.data.names)) {
+        const name = person.data.names.at(-1);
+        if (name) name.type = parsed.value;
+      }
       else if (parsed.level === 1 && parsed.tag === "SEX") person.data.gender = parsed.value;
       else if (parsed.level === 1 && parsed.tag === "_GEDFLOW_GENDER") {
         const gender = normalizeGender(parsed.value);
         if (gender === "NB" || gender === "O") person.genderOverride = gender;
         addCustomTag(person, parsed.tag, parsed.value);
+      }
+      else if (parsed.level === 1 && parsed.tag === '_GEDFLOW_LIFE_STATUS') {
+        if (!['living', 'unknown', 'deceased'].includes(parsed.value)) throw new Error('Invalid GEDCOM life status.');
+        person.data.lifeStatus = parsed.value;
+        if (parsed.value === 'unknown') delete person.data.living;
+        else person.data.living = parsed.value === 'living';
+      }
+      else if (parsed.level === 1 && parsed.tag === '_GEDFLOW_LIVING') {
+        if (!['Y', 'N'].includes(parsed.value)) throw new Error('Invalid GEDCOM living status.');
+        if (!person.data.lifeStatus) person.data.living = parsed.value === 'Y';
       }
       // FAMS/FAMC point to family records, not directly to people. The family
       // pass below resolves them into chart relationships without leaking the
@@ -114,7 +150,16 @@ export function parseGedcom(gedText: string): Data {
       }
       else if (parsed.level === 1 && personEventTags.has(parsed.tag)) {
         currentEvent = { type: parsed.tag, value: parsed.value || undefined };
-        person.events.push(currentEvent);
+        if (parsed.tag === 'RESI') person.data.residences = [...(Array.isArray(person.data.residences) ? person.data.residences : []), currentEvent];
+        else person.events.push(currentEvent);
+      } else if (parsed.level === 1 && parsed.tag === 'WWW') {
+        const links = Array.isArray(person.data.links) ? person.data.links : [];
+        if (!links.some(link => link?.url === parsed.value)) person.data.links = [...links, { label: '', url: parsed.value }];
+      } else if (parsed.level === 1 && parsed.tag === '_GEDFLOW_LINK') {
+        try {
+          const link = JSON.parse(parsed.value);
+          if (link && typeof link.url === 'string' && typeof link.label === 'string') person.data.links = [...(Array.isArray(person.data.links) ? person.data.links : []).filter(item => item?.url !== link.url), link];
+        } catch { addCustomTag(person, parsed.tag, parsed.value); }
       } else if (parsed.level === 1 && parsed.tag === "NOTE") {
         currentNote = parsed.value;
         person.notes.push(currentNote);
@@ -214,8 +259,13 @@ export function parseGedcom(gedText: string): Data {
   for (const family of Object.values(families)) {
     const familyId = `@${family.id}@`;
     const familyEvents = family.events.map((event) => ({ ...event }));
-    const startDate = family.events.find((event) => ["MARR", "ENGA", "MARB", "MARC", "_MARR"].includes(event.type))?.date;
-    const endDate = family.events.find((event) => ["DIV", "ANUL"].includes(event.type))?.date;
+    // A prior engagement must not become the marriage date when exporting the
+    // canonical relationship; retain engagement-only families as a fallback.
+    const startEvent = family.events.find(event => ["MARR", "_MARR"].includes(event.type))
+      || family.events.find(event => ["ENGA", "MARB", "MARC"].includes(event.type));
+    const startDate = startEvent?.date;
+    const endEvent = family.events.find(event => event.type === "DIV") || family.events.find(event => event.type === "ANUL");
+    const endDate = endEvent?.date;
     const validSpouses = family.spouses.filter((id) => byId.has(id));
     const validChildren = family.children.filter((id) => byId.has(id));
     if (validSpouses.length > 1) {
@@ -250,9 +300,17 @@ export function parseGedcom(gedText: string): Data {
     }
   }
 
-  return people.map((person): Datum => ({
+  const result = people.map((person): Datum => ({
     id: person.id,
     data: { ...person.data, images: person.images, gender: normalizeGender(person.genderOverride ?? person.data.gender), birthday: person.data.birthday || person.events.find((event) => event.type === "BIRT")?.date || "", gedcomId: `@${person.id}@`, events: person.events, notes: person.notes, sources: person.sources, media: person.media, customTags: person.customTags, rawGedcom: person.rawGedcom },
     rels: person.rels,
   }));
+  if (!hasRelationshipExtension) return result;
+  const knownIds = new Set(result.map(person => person.id));
+  if (new Set(exportedRelationships.map(relation => relation.id)).size !== exportedRelationships.length
+    || exportedRelationships.some(relation => [...relation.personIds, ...relation.childIds].some(id => !knownIds.has(id))
+      || new Set([...relation.personIds, ...relation.childIds]).size !== relation.personIds.length + relation.childIds.length)) {
+    throw new Error('The GEDCOM relationship extension contains duplicate or missing participants.');
+  }
+  return fromCanonicalGenealogyTree({ ...toCanonicalGenealogyTree(result), relationships: exportedRelationships });
 }

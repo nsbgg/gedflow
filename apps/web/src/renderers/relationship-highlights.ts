@@ -6,6 +6,29 @@ type RelationshipPath = Pick<Link, "kind" | "person_ids" | "highlight_paths">
 
 export type RelationshipHighlightTier = "direct" | "secondary" | "none"
 
+export type RelationshipPathAppearance = { width: number; dash: string | null; cap: string };
+
+export function findRelationshipBusBranch<T extends Pick<Link, 'id' | 'kind' | 'family_id' | 'child_id'>>(bus: T, links: T[], childId: string): T | undefined {
+  const family = (link: T) => {
+    if (link.family_id) return link.family_id;
+    const marker = link.kind && link.id.lastIndexOf(`:${link.kind}:`);
+    return typeof marker === 'number' && marker >= 0 ? link.id.slice(0, marker) : undefined;
+  };
+  const familyId = family(bus);
+  return familyId ? links.find(link => link.kind === 'child' && (link.family_id
+    ? link.family_id === familyId && (link.child_id === childId || link.id === `${familyId}:child:${childId}`)
+    : link.id === `${familyId}:child:${childId}`)) : undefined;
+}
+
+/** Scale the whole pattern with the stroke, keeping round dots and gaps distinct. */
+export function getRelationshipHighlightAppearance(base: RelationshipPathAppearance, tier: RelationshipHighlightTier): RelationshipPathAppearance {
+  if (tier === 'none') return base;
+  const width = tier === 'direct' ? Math.max(4, base.width + 2) : Math.max(2.5, base.width + 1.5);
+  const ratio = width / base.width;
+  const dash = base.dash ? base.dash.split(/[\s,]+/).map(value => Number((Number(value) * ratio).toFixed(3))).join(' ') : null;
+  return { width, dash, cap: base.cap };
+}
+
 /**
  * The secondary ring contains a selected person's immediate relatives and
  * their siblings, so paths belonging to those people can receive the lighter

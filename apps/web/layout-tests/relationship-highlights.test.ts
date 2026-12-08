@@ -4,8 +4,28 @@ import {
   getSecondaryBusChildIds,
   getSecondaryRelatedPersonIds,
   shouldHighlightWholeSecondaryBus,
+  getRelationshipHighlightAppearance,
+  findRelationshipBusBranch,
 } from "../src/renderers/relationship-highlights"
 import type { Data } from "../src/types/data"
+
+test('highlighting retains every line pattern and thickens custom paths proportionally', () => {
+  for (const [pattern, expected] of [['8 8', '16 16'], ['0 10', '0 20'], ['24 10', '48 20'], ['16 10 0 10', '32 20 0 20'], ['16 10 0 10 0 10', '32 20 0 20 0 20']] as const) {
+    expect(getRelationshipHighlightAppearance({ width: 2, dash: pattern, cap: 'round' }, 'direct')).toEqual({ width: 4, dash: expected, cap: 'round' });
+  }
+  expect(getRelationshipHighlightAppearance({ width: 6, dash: '24 10', cap: 'round' }, 'direct')).toEqual({ width: 8, dash: '32 13.333', cap: 'round' });
+  expect(getRelationshipHighlightAppearance({ width: 1, dash: '2 4', cap: 'butt' }, 'direct')).toEqual({ width: 4, dash: '8 16', cap: 'butt' });
+  expect(getRelationshipHighlightAppearance({ width: 2, dash: '8 8', cap: 'round' }, 'secondary')).toEqual({ width: 3.5, dash: '14 14', cap: 'round' });
+  expect(getRelationshipHighlightAppearance({ width: 6, dash: null, cap: 'round' }, 'none')).toEqual({ width: 6, dash: null, cap: 'round' });
+});
+
+test('older cached buses inherit only their own child branch design', () => {
+  const biological = { id: 'biological:child:c', kind: 'child' };
+  const adoptive = { id: 'adoptive:child:c', kind: 'child' };
+  expect(findRelationshipBusBranch({ id: 'adoptive:bus:2', kind: 'bus' }, [biological, adoptive], 'c')).toBe(adoptive);
+  const unusualId = { id: 'adoptive:child:x:child:y', kind: 'child' };
+  expect(findRelationshipBusBranch({ id: 'adoptive:bus:2', kind: 'bus' }, [biological, unusualId], 'x:child:y')).toBe(unusualId);
+});
 
 const person = (id: string, parents: string[] = [], spouses: string[] = [], children: string[] = []) => ({
   id,

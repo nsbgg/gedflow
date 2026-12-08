@@ -1,4 +1,5 @@
 import type { Data } from "../types/data";
+import { relationshipTypeDefinitionsSchema, type RelationshipTypeDefinition } from '@gedflow/api/domain/relationship-types';
 
 const DATABASE_NAME = "gedflow-guest";
 const DATABASE_VERSION = 1;
@@ -17,6 +18,7 @@ export type GuestTreeRecord = {
   expiresAt: number;
   sessionId: string;
   title?: string;
+  relationshipTypes?: RelationshipTypeDefinition[];
   history?: GuestHistoryRecord[];
 };
 
@@ -26,6 +28,8 @@ export type GuestHistoryRecord = {
   createdAt: string;
   before: Data;
   after: Data;
+  beforeRelationshipTypes?: RelationshipTypeDefinition[];
+  afterRelationshipTypes?: RelationshipTypeDefinition[];
 };
 
 export function isGuestTreeExpired(record: Pick<GuestTreeRecord, "expiresAt">, now = Date.now()) {
@@ -124,17 +128,21 @@ export async function loadGuestTree(now = Date.now()): Promise<GuestTreeRecord |
   return validateTreeRecord(readFallbackTree(), now);
 }
 
-export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEFAULT_GUEST_TIMEOUT_MS, operation = "update_tree", title?: string) {
+export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEFAULT_GUEST_TIMEOUT_MS, operation = "update_tree", title?: string, relationshipTypes?: RelationshipTypeDefinition[]) {
   const now = Date.now();
   const previous = await loadGuestTree(now);
   const history = previous?.history || [];
-  const changed = !previous || JSON.stringify(previous.data) !== JSON.stringify(data);
+  const definitions = relationshipTypeDefinitionsSchema.parse(relationshipTypes ?? previous?.relationshipTypes ?? []);
+  const changed = !previous || JSON.stringify(previous.data) !== JSON.stringify(data)
+    || JSON.stringify(previous.relationshipTypes ?? []) !== JSON.stringify(definitions);
   const nextHistory = changed ? [...history, {
     revision: (history.at(-1)?.revision || 0) + 1,
     operation: previous ? operation : "create_tree",
     createdAt: new Date(now).toISOString(),
     before: previous?.data || [],
     after: data,
+    beforeRelationshipTypes: previous?.relationshipTypes ?? [],
+    afterRelationshipTypes: definitions,
   }] : history;
   const record = {
     id: RECORD_ID,
@@ -144,6 +152,7 @@ export async function saveGuestTree(data: Data, mainId?: string, timeoutMs = DEF
     expiresAt: now + timeoutMs,
     sessionId: getGuestSessionId(),
     title: title || previous?.title,
+    relationshipTypes: definitions,
     history: nextHistory,
   } satisfies GuestTreeRecord;
   try {

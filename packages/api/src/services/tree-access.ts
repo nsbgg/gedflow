@@ -23,7 +23,8 @@ export async function treeAccess(userId: string, treeId: string, mode: 'read' | 
 export function viewerDocument(data: unknown): CanonicalDocument {
   const document = canonicalDocument.parse(data);
   const people = document.people.filter(person => isPersonDeceased({ data: {
-    ...person.rawData, living: person.isLiving ?? person.rawData.living, events: person.events,
+    ...person.rawData, lifeStatus: person.lifeStatus ?? person.rawData.lifeStatus,
+    living: person.isLiving ?? person.rawData.living, events: person.events,
   } })).map(person => ({ id: person.id, gender: person.gender, isLiving: false,
     names: person.names.map(name => ({ type: name.type, value: name.value })),
     events: person.events.filter(event => ['BIRT', 'BIRTH', 'DEAT', 'DEATH', 'BURI', 'BURIAL'].includes(String(event.type).toUpperCase()))

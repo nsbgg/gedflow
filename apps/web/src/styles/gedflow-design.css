@@ -105,7 +105,7 @@ button { touch-action: manipulation; }
 /* Shared controls also cover portal-rendered dialogs and dropdowns. */
 .gedflow .control-button, .account-page .control-button, .account-popup .control-button,
 .tree-history-dialog .history-actions .control-button, .location-confirm-button,
-.person-editor-panel .relationship-add-button, .layout-choice-actions .control-button {
+.person-editor-panel .relationship-add-button, .person-editor-panel .control-button, .layout-choice-actions .control-button {
   min-height: 40px; padding: 10px 14px; border: 1px solid #657067; border-radius: var(--gf-radius);
   background: var(--gf-raised); background-image: none; color: var(--gf-text);
   font: 500 13px/1.35 var(--gf-font); letter-spacing: 0; box-shadow: none;
@@ -113,9 +113,14 @@ button { touch-action: manipulation; }
 }
 .gedflow .control-button:hover, .account-page .control-button:hover, .account-popup .control-button:hover,
 .tree-history-dialog .history-actions .control-button:hover:not(:disabled), .location-confirm-button:hover,
-.person-editor-panel .relationship-add-button:hover, .layout-choice-actions .control-button:hover {
+.person-editor-panel .relationship-add-button:hover, .person-editor-panel .control-button:hover:not(:disabled), .layout-choice-actions .control-button:hover {
   border-color: #a4ada5; background: #353d36; box-shadow: none; transform: none; filter: none;
 }
+.person-editor-panel .control-button { cursor: pointer; }
+.person-editor-panel .control-button:disabled { opacity: .5; cursor: not-allowed; }
+.person-editor-panel .relationship-edit-form label { display: grid; gap: .4rem; color: var(--gf-muted); font-size: .85rem; }
+.person-editor-panel .relationship-edit-form input { min-width: 0; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #657067; border-radius: var(--gf-radius); background: var(--gf-ground); color: var(--gf-text); font: inherit; }
+.person-editor-panel .relationship-edit-form input:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: 2px; }
 .account-page .control-button-lime, .account-popup .control-button-lime,
 .tree-history-dialog .history-actions .control-button-lime, .location-confirm-button,
 .person-editor-panel .relationship-add-button { background: #edf2e9; color: #182019; border-color: #edf2e9; }
@@ -790,6 +795,7 @@ button { touch-action: manipulation; }
 .mcp-endpoint-copy:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: 2px; }
 .mcp-endpoint-copy svg { width: 18px; height: 18px; }
 .account-layout-toggle, .account-back-button { background: var(--gf-raised); border-color: #657067; color: var(--gf-text); }
+.person-life-status-hint { display: block; color: var(--gf-muted); font-size: 12px; font-weight: 400; line-height: 1.6; }
 .account-layout-toggle button.is-active { background: #4a534a; color: var(--gf-text); }
 .gedflow-toast { color: var(--gf-text); border-radius: var(--gf-radius); backdrop-filter: none; font-size: 14px; }
 

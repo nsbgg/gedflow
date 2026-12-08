@@ -21,6 +21,12 @@ export type ObservableFamilyModel = {
 };
 
 function relationStatus(relation: any): ObservableFamily["status"] {
+  if (relation.type === 'other') return 'partnership';
+  if (relation.type === 'partner' && typeof relation.subtype === 'string') {
+    if (relation.subtype === 'divorced' || relation.subtype === 'separated') return 'divorced';
+    if (relation.subtype === 'married') return 'married';
+    return 'partnership';
+  }
   const events = Array.isArray(relation?.events) ? relation.events : [];
   if (events.some((event: any) => event?.type === "DIV" || event?.type === "ANUL")) return "divorced";
   if (events.some((event: any) => event?.type === "MARR")) return "married";
@@ -56,12 +62,13 @@ export function toObservableFamilyModel(data: Data): ObservableFamilyModel {
       if (!ids.length) continue;
       const familyId = String(relation.familyId || `inferred:${[...ids].sort().join(",")}`);
       const family = ensure(familyId, relationStatus(relation));
-      if (relation.type === "partner") {
+      if (relation.type === "partner" || relation.type === 'other') {
         for (const id of ids) addUnique(family.spouses, id);
-      } else if (["parent-child", "birth", "adopted", "foster", "sealing"].includes(relation.type)) {
+      } else if (["parent-child", "parent_child", "birth", "adopted", "foster", "sealing", "step", "guardian"].includes(relation.type)) {
+        const explicitChildren = Array.isArray(relation.childIds) ? relation.childIds : undefined;
         for (const id of ids) {
           const candidate = byId.get(id);
-          if (candidate?.rels.parents.some(parentId => ids.includes(parentId))) addUnique(family.children, id);
+          if (explicitChildren ? explicitChildren.includes(id) : candidate?.rels.parents.some(parentId => ids.includes(parentId))) addUnique(family.children, id);
         }
         for (const id of ids) {
           const candidate = byId.get(id);

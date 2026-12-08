@@ -1,7 +1,7 @@
 import { PasswordInput } from '../components/password-input';
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent, type MouseEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { PasskeySignIn } from '../components/passkey-sign-in';
 import * as L from "leaflet";
 import type { Chart } from "../core/chart";
@@ -31,13 +31,19 @@ import { determineRedrawScope } from "../layout/incremental-redraw";
 import { appendGuestHistory, deleteGuestTree, loadGuestTree, saveGuestTree, touchGuestTree } from "../storage/guest-tree";
 import { parseGedcom } from "../utils/gedcom";
 import { exceedsImportLayoutLimits, getImportLayoutStats, getInitialMainId } from "../utils/import-layout";
-import { getDisplayName, normalizeChartData, removePersonRelationship } from "../utils/chart-data";
+import { getDisplayName, normalizeChartData } from "../utils/chart-data";
+import { RelationshipEditor, type RelationshipEditorChange } from '../components/relationship-editor';
+import { saveRelationship, removeRelationshipConnection } from '../utils/relationship-editing';
+import { RelationshipTypeSettings } from '../components/relationship-type-settings';
+import { readRelationshipTypeDefinitions, readGedcomRelationshipTypeDefinitions, mergeRelationshipTypeDefinitions, type RelationshipTypeDefinition } from '../utils/relationship-type-definitions';
+import { OpenStatisticsLink, TreeStatistics } from '../components/tree-statistics';
+import { LifeStatusSelector } from '../components/life-status-selector';
 import { getChartLifecycleKey } from "../utils/chart-lifecycle";
 import { createGedflowJson, parseGedflowHistorySnapshot, parseGedflowJson } from "../utils/gedflow-json";
 import { createGedcom } from "../utils/gedcom-export";
-import { isPersonDeceased } from "../utils/person-life-status";
 import { addManualPerson, type NewPersonConnection } from "../utils/create-person";
-import { applyPersonDraft, type PersonDraft, type PersonImage, type LocationDraft } from "../utils/person-draft";
+import { applyPersonDraft, getAdditionalPersonDetails, getDraftLifeStatus, getPersonLifeStatusDraft, getPersonEventDraft as getPersonEvent, personDraftValidationError, type PersonDraft, type PersonImage, type LocationDraft } from "../utils/person-draft";
+import { AdditionalPersonFields } from '../components/additional-person-fields';
 import { removePersonFromTree } from "../utils/delete-person";
 import { mergeImportedTree } from "../utils/merge-imported-tree";
 import { genderValues, genderLabels } from "@gedflow/api/domain/gender";
@@ -79,7 +85,8 @@ function normalizeImportedHistory(value: unknown, fallbackTitle: string): TreeHi
         if (typeof state.title === "string" && state.title.trim()) title = state.title;
         snapshotData = parseGedflowJson(state.document);
       } else throw new Error("The GedFlow version history contains an invalid tree snapshot.");
-      return { title, document: createGedflowJson(snapshotData, { title }) };
+      const source = raw && typeof raw === 'object' && 'document' in raw ? raw.document : raw;
+      return { title, document: createGedflowJson(snapshotData, { title, relationshipTypes: readRelationshipTypeDefinitions(source) }) };
     };
     const createdAt = entry.createdAt instanceof Date ? entry.createdAt.toISOString() : String(entry.createdAt || "");
     if (!Number.isFinite(Date.parse(createdAt))) throw new Error("The GedFlow version history contains an invalid date.");
@@ -97,14 +104,6 @@ function normalizeImportedHistory(value: unknown, fallbackTitle: string): TreeHi
   return { version: 1, entries };
 }
 
-type RelationType = "spouse" | "parent" | "child";
-type RelationshipDetail = {
-  personId: string;
-  type: RelationType;
-  startDate?: string;
-  endDate?: string;
-};
-
 type Toast = { kind: ToastKind; message: string };
 type LayoutMode = "detailed" | "fast";
 type ImportLayoutChoice = {
@@ -118,6 +117,7 @@ type ImportLayoutChoice = {
   savedLayout?: LayoutTreeDto;
   savedHistory?: TreeHistoryArchive;
   appendCount?: number;
+  relationshipTypes?: RelationshipTypeDefinition[];
 };
 
 function getManualTreeTitle(data: Data, mainId: string) {
@@ -136,18 +136,6 @@ function getBirthDate(person: Datum) {
     ? person.data.events.find((event: unknown) => Boolean(event && typeof event === "object" && "type" in event && event.type === "BIRT")) as { date?: string } | undefined
     : undefined;
   return birthEvent?.date || "";
-}
-
-function getPersonEvent(person: Datum, type: string) {
-  const event = Array.isArray(person.data.events)
-    ? person.data.events.find((value: unknown): value is { type?: string; date?: string; place?: string; location?: unknown } => Boolean(value && typeof value === "object" && (value as { type?: unknown }).type === type))
-    : undefined;
-  const location = event?.location && typeof event.location === "object" ? event.location as { latitude?: unknown; longitude?: unknown } : undefined;
-  return {
-    date: String(event?.date || ""),
-    place: String(event?.place || ""),
-    location: { latitude: typeof location?.latitude === "number" ? location.latitude : null, longitude: typeof location?.longitude === "number" ? location.longitude : null },
-  };
 }
 
 function getImportErrorMessage(error: unknown) {
@@ -404,6 +392,8 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, r
   readOnly?: boolean;
 }) {
   const deathDetailsId = useId();
+  const resolvedLifeStatus = getDraftLifeStatus(personDraft);
+  const deathDetailsVisible = resolvedLifeStatus === 'deceased';
   const [imageError, setImageError] = useState("");
   const imageUploadsRef = useRef(0);
   async function selectPersonImages(files: FileList | File[] | undefined) {
@@ -456,6 +446,12 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, r
                 {genderValues.map(value => <option key={value} value={value}>{genderLabels[value]}</option>)}
               </SearchableSelect>
             </label>
+            <div>
+              <LifeStatusSelector disabled={readOnly} value={personDraft.lifeStatus || 'automatic'} onChange={lifeStatus => {
+                setPersonDraft({ ...personDraft, lifeStatus, deceased: lifeStatus === 'deceased' });
+              }} />
+              {personDraft.lifeStatus === 'automatic' && <small className="person-life-status-hint">Automatic: {resolvedLifeStatus === 'living' ? 'Living' : resolvedLifeStatus === 'deceased' ? 'Deceased' : 'Unknown'}. You can choose a status manually.</small>}
+            </div>
             </fieldset>
             <fieldset className="person-details-group">
               <legend>Birth</legend>
@@ -472,11 +468,11 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, r
               <legend className="person-death-legend">
                 <label className="person-death-toggle">
                   <span>Death</span>
-                  <input disabled={readOnly} type="checkbox" role="switch" aria-label="Deceased" aria-controls={deathDetailsId} aria-expanded={personDraft.deceased} checked={Boolean(personDraft.deceased)} onChange={(event) => setPersonDraft({ ...personDraft, deceased: event.target.checked })} />
+                  <input disabled={readOnly} type="checkbox" role="switch" aria-label="Deceased" aria-controls={deathDetailsId} aria-expanded={deathDetailsVisible} checked={deathDetailsVisible} onChange={(event) => setPersonDraft({ ...personDraft, deceased: event.target.checked, lifeStatus: event.target.checked ? 'deceased' : 'living' })} />
                   <span className="person-death-switch" aria-hidden="true" />
                 </label>
               </legend>
-            {personDraft.deceased && <div id={deathDetailsId} className="person-death-fields">
+            {deathDetailsVisible && <div id={deathDetailsId} className="person-death-fields">
             <label>
               Death date
                   <input readOnly={readOnly} value={personDraft.deathDate} onChange={(event) => setPersonDraft({ ...personDraft, deathDate: event.target.value })} placeholder="dd.mm.yyyy (optional)" />
@@ -487,6 +483,7 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, r
             </label>
             </div>}
             </fieldset>
+            <AdditionalPersonFields draft={personDraft} setDraft={setPersonDraft} readOnly={readOnly} />
             <fieldset className="person-details-group">
               <legend>Notes</legend>
               <textarea readOnly={readOnly} aria-label="Notes" value={personDraft.notes} onChange={(event) => setPersonDraft({ ...personDraft, notes: event.target.value })} rows={3} placeholder={readOnly ? undefined : "Add notes about this person…"} />
@@ -520,10 +517,18 @@ function PersonDetailsFields({ personDraft, setPersonDraft, onImageBusyChange, r
 }
 
 export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: FamilyTreePageProps) {
+  const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeDefinition[]>([]);
+  const relationshipTypesRef = useRef<RelationshipTypeDefinition[]>([]);
+  function replaceRelationshipTypes(definitions: RelationshipTypeDefinition[]) {
+    relationshipTypesRef.current = definitions;
+    setRelationshipTypes(definitions);
+  }
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const cardRef = useRef<any>(null);
   const navigate = useNavigate();
+  const editorTarget = useSearch({ from: '/editor' });
+  const editorLocation = useLocation();
   const [data, setData] = useState<Data>([]);
   const [mainId, setMainId] = useState("");
   const [search, setSearch] = useState("");
@@ -541,10 +546,6 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const flushPersonDraftRef = useRef<() => void>(() => {});
   personDraftRef.current = personDraft;
   dataRef.current = data;
-  const [relationType, setRelationType] = useState<RelationType>("spouse");
-  const [relationPersonId, setRelationPersonId] = useState("");
-  const [relationStartDate, setRelationStartDate] = useState("");
-  const [relationEndDate, setRelationEndDate] = useState("");
   const [ancestryDepth, setAncestryDepth] = useState(30);
   const [progenyDepth, setProgenyDepth] = useState(30);
   const [showAllPeople, setShowAllPeople] = useState(true);
@@ -581,8 +582,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [exportHistoryArchive, setExportHistoryArchive] = useState<TreeHistoryArchive | null>(null);
   const [exportHistoryLoading, setExportHistoryLoading] = useState(false);
   const [exportHistoryError, setExportHistoryError] = useState(false);
-  const [accountTreeId, setAccountTreeId] = useState<string | null>(() => typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id"));
-  const [activeTreeStorage, setActiveTreeStorage] = useState<"guest" | "account" | null>(() => typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id") ? "account" : null);
+  const [accountTreeId, setAccountTreeId] = useState<string | null>(() => editorTarget.treeId === 'guest:current' ? null : editorTarget.treeId || (typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id")));
+  const [activeTreeStorage, setActiveTreeStorage] = useState<"guest" | "account" | null>(() => editorTarget.treeId === 'guest:current' ? 'guest' : editorTarget.treeId || (typeof window !== "undefined" && window.localStorage.getItem("gedflow-active-tree-id")) ? "account" : null);
   const [accountTreeReadOnly, setAccountTreeReadOnly] = useState(false);
   const [collaborationRole, setCollaborationRole] = useState('');
   const readOnlyTree = activeTreeStorage === 'account' && accountTreeReadOnly;
@@ -652,18 +653,35 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const remoteSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const editAllowedRef = useRef(true);
   const liveTreeId = activeTreeStorage === 'account' ? accountTreeId : null;
+  const activeAccountScopeRef = useRef({ treeId: liveTreeId, userId: session.data?.user.id });
+  const editorMountedRef = useRef(true);
+  if (activeAccountScopeRef.current.treeId !== liveTreeId || activeAccountScopeRef.current.userId !== session.data?.user.id) {
+    activeAccountScopeRef.current = { treeId: liveTreeId, userId: session.data?.user.id };
+  }
+  useEffect(() => {
+    editorMountedRef.current = true;
+    return () => { editorMountedRef.current = false; };
+  }, []);
   const collaboration = useCollaboration(liveTreeId, session.data?.user.id, selectedPersonId, readOnlyTree,
     () => personSaveQueueRef.current,
-    async (revision, role) => {
+    async (revision, role, source) => {
+      const requestScope = activeAccountScopeRef.current;
+      const isCurrent = () => editorMountedRef.current && activeAccountScopeRef.current === requestScope
+        && requestScope.treeId === source.treeId && requestScope.userId === source.userId;
+      if (!isCurrent()) return;
       const roleChanged = collaborationRole !== role;
       setCollaborationRole(role);
       if (!liveTreeId || (!roleChanged && knownTreeRevision(liveTreeId) === revision)) return;
       remoteSyncQueueRef.current = remoteSyncQueueRef.current.catch(() => {}).then(async () => {
+        if (!isCurrent()) return;
         await personSaveQueueRef.current;
+        if (!isCurrent()) return;
         if (!roleChanged && knownTreeRevision(liveTreeId) === revision) return;
-        const tree = await getAccountTree(liveTreeId);
+        const tree = await getAccountTree(liveTreeId, isCurrent);
+        if (!isCurrent()) return;
         if (!tree) throw new Error('Access to this tree was removed.');
         const next = parseGedflowJson(tree.data);
+        replaceRelationshipTypes(readRelationshipTypeDefinitions(tree.data));
         setAccountTreeReadOnly(tree.role === 'viewer');
         if (tree.role === 'viewer') { setHistoryOpen(false); setIncludeExportHistory(false); setExportHistoryArchive(null); }
         setHistoryVersion(value => value + 1);
@@ -673,9 +691,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         if (getTopologySignature(next) === renderedTopologySignatureRef.current && applyDataWithoutRelayout(next)) return;
         await requestAndRenderLayout(next, next.some(person => person.id === mainId) ? mainId : getInitialMainId(next));
       });
-      try { await remoteSyncQueueRef.current; } catch { showToast('warning', 'Live changes could not be loaded. Reload this tree before editing.'); }
+      try { await remoteSyncQueueRef.current; } catch { if (isCurrent()) showToast('warning', 'Live changes could not be loaded. Reload this tree before editing.'); }
     },
-    () => { setAccountTreeReadOnly(true); setSelectedPersonId(null); displayEmptyTree(); showToast('warning', 'Your session or access to this tree ended. Sign in again to continue.'); });
+    source => {
+      if (!editorMountedRef.current || activeAccountScopeRef.current.treeId !== source.treeId || activeAccountScopeRef.current.userId !== source.userId) return;
+      setAccountTreeReadOnly(true); setSelectedPersonId(null); displayEmptyTree(); showToast('warning', 'Your session or access to this tree ended. Sign in again to continue.');
+    });
   editAllowedRef.current = collaboration.canEditSelected;
   const selectedEditStatus = collaboration.presence.find(item => item.personId === selectedPersonId && item.userId !== session.data?.user.id);
   const readOnlyDraftKey = collaboration.canEditSelected ? '' : JSON.stringify(data.find(person => person.id === selectedPersonId));
@@ -684,12 +705,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!gedflowExportOpen) return null;
     const tree = chartRef.current?.store.getTree();
     const layout = tree?.graph_links ? serializeLayoutTree(tree, tree.graph_links, data) : undefined;
-    const base = createGedflowJson(data);
+    const base = createGedflowJson(data, { relationshipTypes });
     const sizeOf = (document: ReturnType<typeof createGedflowJson>) => new TextEncoder().encode(JSON.stringify(document, null, 2)).byteLength;
     const baseBytes = sizeOf(base);
-    const layoutBytes = layout ? sizeOf(createGedflowJson(data, { layout })) : baseBytes;
-    const historyBytes = exportHistoryArchive ? sizeOf(createGedflowJson(data, { history: exportHistoryArchive })) : null;
-    const bothBytes = layout && exportHistoryArchive ? sizeOf(createGedflowJson(data, { layout, history: exportHistoryArchive })) : null;
+    const layoutBytes = layout ? sizeOf(createGedflowJson(data, { layout, relationshipTypes })) : baseBytes;
+    const historyBytes = exportHistoryArchive ? sizeOf(createGedflowJson(data, { history: exportHistoryArchive, relationshipTypes })) : null;
+    const bothBytes = layout && exportHistoryArchive ? sizeOf(createGedflowJson(data, { layout, history: exportHistoryArchive, relationshipTypes })) : null;
     const increase = (bytes: number | null) => bytes === null ? null : {
       bytes: Math.max(0, bytes - baseBytes),
       percent: baseBytes ? Math.round((bytes - baseBytes) / baseBytes * 100) : 0,
@@ -700,7 +721,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       : includeExportHistory ? historyBytes ?? baseBytes
       : baseBytes;
     return { layout: increase(layoutBytes), history: increase(historyBytes), selectedBytes: selectedBytes ?? baseBytes };
-  }, [data, exportHistoryArchive, gedflowExportOpen, includeExportHistory, includeExportLayout]);
+  }, [data, exportHistoryArchive, gedflowExportOpen, includeExportHistory, includeExportLayout, relationshipTypes]);
 
   function formatExportBytes(bytes: number) {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -802,7 +823,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     setAccountBusy(true);
     try {
       const guestTree = await loadGuestTree();
-      const created = await createAccountTree(guestTree?.title || getManualTreeTitle(data, mainId), data);
+      const created = await createAccountTree(guestTree?.title || getManualTreeTitle(data, mainId), data, relationshipTypesRef.current);
       setAccountTreeId(created.id);
       setActiveTreeStorage("account");
       window.localStorage.setItem("gedflow-active-tree-id", created.id);
@@ -819,16 +840,16 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     }
   }
 
-  async function persistTree(nextData: Data, nextMainId: string, title?: string, createNewAccountTree = false, operation = "update_tree"): Promise<{ storage: "account" | "guest"; treeId?: string }> {
+  async function persistTree(nextData: Data, nextMainId: string, title?: string, createNewAccountTree = false, operation = "update_tree", types = relationshipTypesRef.current): Promise<{ storage: "account" | "guest"; treeId?: string }> {
     if (readOnlyTree && !createNewAccountTree) throw new Error('This shared tree is read-only.');
     if (session.data?.user && (createNewAccountTree || activeTreeStorage !== "guest")) {
       if (accountTreeId && !createNewAccountTree) {
-        const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" || operation === "create_person" || operation === "delete_person" ? operation : "update_tree");
+        const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" || operation === "create_person" || operation === "delete_person" ? operation : "update_tree", types);
         if (!result.updated) throw new Error("The account tree could not be updated");
         setHistoryVersion(version => version + 1);
         return { storage: "account", treeId: accountTreeId };
       } else {
-        const created = await createAccountTree(title || getManualTreeTitle(nextData, nextMainId), nextData);
+        const created = await createAccountTree(title || getManualTreeTitle(nextData, nextMainId), nextData, types);
         setAccountTreeId(created.id);
         setActiveTreeStorage("account");
         window.localStorage.setItem("gedflow-active-tree-id", created.id);
@@ -837,17 +858,30 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       }
     }
     const guestTree = await loadGuestTree();
-    await saveGuestTree(nextData, nextMainId, undefined, operation, title || guestTree?.title || getManualTreeTitle(nextData, nextMainId));
+    await saveGuestTree(nextData, nextMainId, undefined, operation, title || guestTree?.title || getManualTreeTitle(nextData, nextMainId), types);
     setActiveTreeStorage("guest");
     setGuestDataSaved(true);
     setHistoryVersion(version => version + 1);
     return { storage: "guest" };
   }
 
+  async function saveRelationshipTypes(definitions: RelationshipTypeDefinition[]) {
+    flushPersonDraft();
+    const operation = personSaveQueueRef.current.then(async () => {
+      await persistTree(dataRef.current, mainId, undefined, false, 'update_tree', definitions);
+      replaceRelationshipTypes(definitions);
+    });
+    personSaveQueueRef.current = operation.catch(() => {});
+    await operation;
+    showToast('success', 'Relationship types saved');
+  }
+
   async function refreshHistoryTree() {
     const accountTree = activeTreeStorage === "account" && accountTreeId ? await getAccountTree(accountTreeId) : null;
-    const restoredData = accountTree ? parseGedflowJson(accountTree.data) : activeTreeStorage === "guest" ? (await loadGuestTree())?.data : null;
+    const restoredGuest = !accountTree && activeTreeStorage === 'guest' ? await loadGuestTree() : null;
+    const restoredData = accountTree ? parseGedflowJson(accountTree.data) : restoredGuest?.data;
     if (!restoredData) throw new Error("The tree is no longer available.");
+    replaceRelationshipTypes(accountTree ? readRelationshipTypeDefinitions(accountTree.data) : restoredGuest?.relationshipTypes || []);
     setHistoryVersion(version => version + 1);
     setSelectedPersonId(null);
     setPendingLayoutUpdate(null);
@@ -945,6 +979,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       if (startNewTreeRef.current) {
         if (session.isPending) return;
         startNewTreeRef.current = false;
+        replaceRelationshipTypes([]);
         window.sessionStorage.removeItem("gedflow-start-new-tree");
         setData([]);
         setMainId("");
@@ -962,7 +997,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           if (accountTree?.data) {
             const normalizedData = parseGedflowJson(accountTree.data);
             if (cancelled) return;
+            replaceRelationshipTypes(readRelationshipTypeDefinitions(accountTree.data));
             setData(normalizedData);
+            window.localStorage.setItem('gedflow-active-tree-id', accountTree.id);
             setAccountTreeReadOnly(accountTree.role === 'viewer');
             setCollaborationRole(accountTree.role || 'owner');
             if (accountTree.role === 'viewer') setIncludeExportHistory(false);
@@ -985,6 +1022,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       const guestTree = await loadGuestTree();
       if (cancelled) return;
       if (guestTree) {
+        replaceRelationshipTypes(guestTree.relationshipTypes || []);
         const normalizedData = normalizeChartData(guestTree.data);
         setData(normalizedData);
         setMainId(guestTree.mainId || getInitialMainId(normalizedData));
@@ -1002,7 +1040,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           const gedcomText = await response.text();
           defaultGedcomRef.current = new File([gedcomText], sourceUrl.split("/").pop() || "family-tree.ged", { type: "text/plain" });
           loadedData = normalizeChartData(parseGedcom(gedcomText));
-        } else loadedData = parseGedflowJson(await response.json());
+          replaceRelationshipTypes(readGedcomRelationshipTypeDefinitions(gedcomText));
+        } else {
+          const document = await response.json();
+          loadedData = parseGedflowJson(document);
+          replaceRelationshipTypes(readRelationshipTypeDefinitions(document));
+        }
         if (!cancelled) {
           setData(loadedData);
           setMainId(getInitialMainId(loadedData));
@@ -1066,6 +1109,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const checkExpiry = () => {
       void loadGuestTree().then((record) => {
         if (!record) {
+          replaceRelationshipTypes([]);
           setGuestDataSaved(false);
           setActiveTreeStorage(null);
           setData([]);
@@ -1112,6 +1156,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const birthEvent = getPersonEvent(selectedPerson, "BIRT");
     const deathEvent = getPersonEvent(selectedPerson, "DEAT");
     const draft: PersonDraft = {
+      ...getAdditionalPersonDetails(selectedPerson),
       personId: selectedPerson.id,
       name: getDisplayName(selectedPerson),
       birthday: getBirthDate(selectedPerson) || birthEvent.date,
@@ -1121,7 +1166,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       deathPlace: deathEvent.place,
       deathLocation: deathEvent.location,
       gender: selectedPerson.data.gender,
-      deceased: isPersonDeceased(selectedPerson),
+      ...getPersonLifeStatusDraft(selectedPerson),
       notes: Array.isArray(notes) ? notes.join("\n") : String(notes || ""),
       images,
       primaryImageId: images.find((image) => image.src === String(selectedPerson.data.avatar || ""))?.id || images[0]?.id || "",
@@ -1133,6 +1178,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
 
   function queuePersonSave(draft: PersonDraft) {
     if (!editAllowedRef.current) return;
+    if (personDraftValidationError(draft)) return;
     const signature = JSON.stringify(draft);
     if (signature === lastQueuedDraftRef.current) return;
     lastQueuedDraftRef.current = signature;
@@ -1327,36 +1373,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }, [data, mainId, selectedPersonId, showAllPeople]);
 
   useEffect(() => {
-    if (!selectedPersonId || !relationPersonId) return;
-    const selectedPerson = data.find((person) => person.id === selectedPersonId);
-    const relationship = Array.isArray(selectedPerson?.data.relationships)
-      ? selectedPerson.data.relationships.find((value: unknown): value is RelationshipDetail => Boolean(value && typeof value === "object" && "personId" in value && value.personId === relationPersonId && "type" in value))
-      : undefined;
-
-    const inferredType: RelationType | undefined = selectedPerson?.rels.spouses.includes(relationPersonId)
-      ? "spouse"
-      : selectedPerson?.rels.parents.includes(relationPersonId)
-        ? "parent"
-        : selectedPerson?.rels.children.includes(relationPersonId)
-          ? "child"
-          : undefined;
-
-    if (relationship || inferredType) {
-      setRelationType(relationship?.type || inferredType!);
-      setRelationStartDate(relationship?.startDate || "");
-      setRelationEndDate(relationship?.endDate || "");
-    } else {
-      setRelationStartDate("");
-      setRelationEndDate("");
-    }
-  }, [data, relationPersonId, selectedPersonId]);
-
-  useEffect(() => {
     if (!chartContainerRef.current || loading) return;
 
     if (chartRef.current) return;
 
     const chart = createChart(chartContainerRef.current, data, { layoutAuthority: "backend" })
+      .setRelationshipTypes(relationshipTypesRef.current)
       .setTransitionTime(1000)
       .setCardXSpacing(showAllPeople ? 212 : 250)
       .setCardYSpacing(showAllPeople ? 76 : 150)
@@ -1482,6 +1504,33 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     selectedPersonIdRef.current = selectedPersonId;
     chartRef.current?.setSelectedPersonId(selectedPersonId);
   }, [selectedPersonId]);
+
+  useEffect(() => {
+    chartRef.current?.setRelationshipTypes(relationshipTypes);
+  }, [relationshipTypes]);
+
+  const openedStatisticsTargetRef = useRef<{ location: typeof editorLocation; key: string } | null>(null);
+  useEffect(() => {
+    const personId = editorTarget.personId;
+    if (!personId || loading || graphUpdating || !chartRef.current) return;
+    const currentTreeId = activeTreeStorage === 'account' ? accountTreeId : 'guest:current';
+    if (editorTarget.treeId && editorTarget.treeId !== currentTreeId) return;
+    const targetKey = JSON.stringify([currentTreeId, personId]);
+    if ((openedStatisticsTargetRef.current?.key === targetKey && openedStatisticsTargetRef.current.location === editorLocation) || !data.some(person => person.id === personId)) return;
+    const visible = chartRef.current.store.getTree()?.data.some(node => node.data.id === personId);
+    if (!visible) {
+      if (mainId !== personId) setMainId(personId);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      flushPersonDraftRef.current();
+      setPersonEditorTab('details');
+      setSelectedPersonId(personId);
+      chartRef.current?.centerPerson(personId, 500);
+      openedStatisticsTargetRef.current = { location: editorLocation, key: targetKey };
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editorTarget.personId, editorTarget.treeId, editorLocation, loading, graphUpdating, activeTreeStorage, accountTreeId, data, mainId]);
 
   useEffect(() => {
     // Focusing the visually-hidden checkbox can scroll the fixed-height page
@@ -1782,7 +1831,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       }
       if (session.data?.user && activeTreeStorage !== "guest" && !accountTreeId) {
         // Preserve a baseline so deleting from an unsaved sample is undoable too.
-        const created = await createAccountTree(getManualTreeTitle(before, mainId), before);
+        const created = await createAccountTree(getManualTreeTitle(before, mainId), before, relationshipTypesRef.current);
         await updateAccountTree(created.id, removed.data, undefined, "delete_person");
         setAccountTreeId(created.id);
         setActiveTreeStorage("account");
@@ -1798,7 +1847,6 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       personDraftRef.current = null;
       setPersonDraft(null);
       setSelectedPersonId(null);
-      setRelationPersonId("");
       setPendingLayoutUpdate(null);
       setPersonToDelete(null);
       if (!removed.data.length) displayEmptyTree();
@@ -1827,75 +1875,22 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     }
   }
 
-  async function addRelationship() {
-    if (!selectedPersonId || !relationPersonId || selectedPersonId === relationPersonId) return;
-    startGraphUpdate();
-    await waitForGraphPaint();
-    const addUnique = (items: string[], id: string) => items.includes(id) ? items : [...items, id];
-    const relationshipFor = (person: Datum, otherPersonId: string): RelationshipDetail[] => Array.isArray(person.data.relationships)
-      ? person.data.relationships.filter((value: unknown): value is RelationshipDetail => Boolean(value && typeof value === "object" && "personId" in value && "type" in value))
-        .filter((relationship) => !(relationship.personId === otherPersonId && relationship.type === relationType))
-      : [];
-    const detail = { personId: relationPersonId, type: relationType, startDate: relationStartDate || undefined, endDate: relationEndDate || undefined } satisfies RelationshipDetail;
-    const reciprocalType: RelationType = relationType === "parent" ? "child" : relationType === "child" ? "parent" : "spouse";
-    const reciprocalDetail = { personId: selectedPersonId, type: reciprocalType, startDate: relationStartDate || undefined, endDate: relationEndDate || undefined } satisfies RelationshipDetail;
-    const updatedData = normalizeChartData(data.map((person) => {
-      if (person.id === selectedPersonId) {
-        return {
-          ...person,
-          data: { ...person.data, relationships: [...relationshipFor(person, relationPersonId), detail] },
-          rels: {
-            ...person.rels,
-            spouses: relationType === "spouse" ? addUnique(person.rels.spouses, relationPersonId) : person.rels.spouses,
-            parents: relationType === "parent" ? addUnique(person.rels.parents, relationPersonId) : person.rels.parents,
-            children: relationType === "child" ? addUnique(person.rels.children, relationPersonId) : person.rels.children,
-          },
-        };
-      }
-      if (person.id === relationPersonId) {
-        return {
-          ...person,
-          data: { ...person.data, relationships: [...relationshipFor(person, selectedPersonId), reciprocalDetail] },
-          rels: {
-            ...person.rels,
-            spouses: relationType === "spouse" ? addUnique(person.rels.spouses, selectedPersonId) : person.rels.spouses,
-            children: relationType === "parent" ? addUnique(person.rels.children, selectedPersonId) : person.rels.children,
-            parents: relationType === "child" ? addUnique(person.rels.parents, selectedPersonId) : person.rels.parents,
-          },
-        };
-      }
-      return person;
-    }));
-    if (!await updateChartDataIncrementally(updatedData, true)) return;
-    setRelationPersonId("");
-    setRelationStartDate("");
-    setRelationEndDate("");
-    try {
+  async function saveRelationshipData(change: RelationshipEditorChange) {
+    if (readOnlyTree || !editAllowedRef.current) throw new Error('This person is not available for editing.');
+    flushPersonDraft();
+    const operation = personSaveQueueRef.current.then(async () => {
+      const updatedData = 'removeConnection' in change
+        ? removeRelationshipConnection(dataRef.current, change.removeConnection.relationshipId, change.removeConnection.personId, change.removeConnection.relatedPersonId)
+        : saveRelationship(dataRef.current, change.draft);
+      if (!await updateChartDataIncrementally(updatedData)) throw new Error('The relationship layout could not be completed. Your previous graph remains available.');
       await persistTree(updatedData, mainId);
-      showToast("success", "Relationship saved");
-    } catch (saveError: unknown) {
-      console.error("Relationship could not be saved", saveError);
-      showToast("warning", "Relationship updated, but could not be saved.");
-    }
+    });
+    personSaveQueueRef.current = operation.catch(() => {});
+    await operation;
+    showToast('success', 'Relationship saved');
   }
 
-  async function removeRelationship(kind: "parents" | "spouses" | "children", relatedId: string) {
-    if (!selectedPersonId) return;
-    startGraphUpdate();
-    await waitForGraphPaint();
-    const updatedData = removePersonRelationship(data, selectedPersonId, kind, relatedId);
-    if (!await updateChartDataIncrementally(updatedData, true)) return;
-    if (relationPersonId === relatedId) setRelationPersonId("");
-    try {
-      await persistTree(updatedData, mainId);
-      showToast("success", "Relationship removed");
-    } catch (saveError: unknown) {
-      console.error("Relationship could not be removed", saveError);
-      showToast("warning", "Relationship removed, but could not be saved.");
-    }
-  }
-
-  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode, fileName: string, gedcomFile?: File, savedLayout?: LayoutTreeDto, savedHistory?: TreeHistoryArchive) {
+  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode, fileName: string, gedcomFile?: File, savedLayout?: LayoutTreeDto, savedHistory?: TreeHistoryArchive, importedTypes: RelationshipTypeDefinition[] = []) {
     const previousData = data;
     const previousMainId = mainId;
     let keepImportChoiceOpen = false;
@@ -1936,6 +1931,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               fileName,
               reason: choice.reason,
               savedHistory,
+              relationshipTypes: importedTypes,
             });
           },
         );
@@ -1949,7 +1945,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       if (!laidOutData) throw new Error("Layout request was superseded");
       layoutApplied = true;
       const resolvedMainId = savedLayout?.main_id || chartRef.current?.store.getMainId() || nextMainId;
-      const savedTree = await persistTree(laidOutData, resolvedMainId, getImportedTreeTitle(fileName), Boolean(session.data?.user));
+      const savedTree = await persistTree(laidOutData, resolvedMainId, getImportedTreeTitle(fileName), Boolean(session.data?.user), 'update_tree', importedTypes);
+      replaceRelationshipTypes(importedTypes);
       let historyRestoreFailed = false;
       if (savedHistory && savedTree.storage === "account" && savedTree.treeId) {
         try {
@@ -1965,6 +1962,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             createdAt: String(entry.createdAt),
             before: parseGedflowHistorySnapshot(entry.before),
             after: parseGedflowHistorySnapshot(entry.after),
+            beforeRelationshipTypes: readRelationshipTypeDefinitions(entry.before && typeof entry.before === 'object' && 'document' in entry.before ? entry.before.document : entry.before),
+            afterRelationshipTypes: readRelationshipTypeDefinitions(entry.after && typeof entry.after === 'object' && 'document' in entry.after ? entry.after.document : entry.after),
           })));
         } catch (historyError) {
           historyRestoreFailed = true;
@@ -2007,6 +2006,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           fileName,
           reason: "detailed-failed",
           savedHistory,
+          relationshipTypes: importedTypes,
         });
         return;
       }
@@ -2024,10 +2024,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const importChoice = pendingImport;
     flushSync(() => setPendingImport(null));
     if (importChoice.appendCount !== undefined) {
-      void applyAppendedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, importChoice.appendCount);
+      void applyAppendedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, importChoice.appendCount, importChoice.relationshipTypes);
       return;
     }
-    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, undefined, importChoice.savedLayout, importChoice.savedHistory);
+    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, undefined, importChoice.savedLayout, importChoice.savedHistory, importChoice.relationshipTypes);
   }
 
   async function cancelPendingImport() {
@@ -2043,7 +2043,17 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     await waitForGraphPaint();
     try {
       if (!/\.(?:gedflow(?:\.json)?|json)$/i.test(file.name)) {
-        await applyImportedData([], "", "detailed", file.name, file);
+        const gedcomText = await file.text();
+        const definitions = readGedcomRelationshipTypeDefinitions(gedcomText);
+        if (definitions.length && !/^0\s+@[^@]+@\s+INDI\b/m.test(gedcomText)) {
+          await persistTree([], '', getImportedTreeTitle(file.name), Boolean(session.data?.user), 'update_tree', definitions);
+          replaceRelationshipTypes(definitions);
+          displayEmptyTree();
+          finishGraphUpdate(true);
+          showToast('success', 'Imported empty tree and its relationship types');
+          return;
+        }
+        await applyImportedData([], "", "detailed", file.name, file, undefined, undefined, definitions);
         return;
       }
       const contents = await file.text();
@@ -2054,8 +2064,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       let importedData: Data;
       let savedLayout: LayoutTreeDto | undefined;
       let savedHistory: TreeHistoryArchive | undefined;
+      let importedTypes: RelationshipTypeDefinition[] = [];
       try {
         const parsedFile = JSON.parse(trimmedContents) as unknown;
+        importedTypes = readRelationshipTypeDefinitions(parsedFile);
         importedData = parseGedflowJson(parsedFile);
         if (parsedFile && typeof parsedFile === "object") {
           const extras = parsedFile as { layout?: unknown; history?: unknown };
@@ -2065,19 +2077,27 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       } catch (jsonError: unknown) {
         throw new Error("The selected GedFlow file is invalid or uses an unsupported format.", { cause: jsonError });
       }
-      if (!Array.isArray(importedData) || importedData.length === 0) {
+      if (!Array.isArray(importedData)) {
         throw new Error("The selected file does not contain any people");
+      }
+      if (!importedData.length) {
+        await persistTree([], '', getImportedTreeTitle(file.name), Boolean(session.data?.user), 'update_tree', importedTypes);
+        replaceRelationshipTypes(importedTypes);
+        displayEmptyTree();
+        finishGraphUpdate(true);
+        showToast('success', 'Imported empty tree and its relationship types');
+        return;
       }
       const importStats = getImportLayoutStats(importedData);
       const needsChoice = exceedsImportLayoutLimits(importStats, IMPORT_LAYOUT_LIMITS);
       const nextMainId = savedLayout?.main_id || getInitialMainId(importedData);
       if (needsChoice && !savedLayout) {
-        setPendingImport({ data: importedData, mainId: nextMainId, ...importStats, fileName: file.name, reason: "threshold", savedHistory });
+        setPendingImport({ data: importedData, mainId: nextMainId, ...importStats, fileName: file.name, reason: "threshold", savedHistory, relationshipTypes: importedTypes });
         finishGraphUpdate(true);
         await waitForGraphAnimation();
         return;
       }
-      await applyImportedData(importedData, nextMainId, "detailed", file.name, undefined, savedLayout, savedHistory);
+      await applyImportedData(importedData, nextMainId, "detailed", file.name, undefined, savedLayout, savedHistory, importedTypes);
     } catch (importError: unknown) {
       console.error("Family tree import failed", importError);
       finishGraphUpdate(true);
@@ -2101,9 +2121,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       flushPersonDraft();
       await personSaveQueueRef.current;
       let imported: Data;
+      let importedTypes: RelationshipTypeDefinition[];
       if (/\.(?:gedflow(?:\.json)?|json)$/i.test(file.name)) {
-        imported = parseGedflowJson(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+        const document = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+        imported = parseGedflowJson(document);
+        importedTypes = readRelationshipTypeDefinitions(document);
       } else {
+        importedTypes = readGedcomRelationshipTypeDefinitions(await file.text());
         // Request the existing backend parsing/threshold step, without laying
         // out the second tree first or duplicating GEDCOM parsing in the UI.
         const parsed = await calculateLayoutRemotely({ gedcomFile: file,
@@ -2111,12 +2135,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           options: currentLayoutSettings('', 'detailed', true, 30, 30) });
         imported = parsed.data;
       }
-      const merged = mergeImportedTree(dataRef.current, imported);
+      const preparedTypes = mergeRelationshipTypeDefinitions(relationshipTypesRef.current, importedTypes, imported);
+      const merged = mergeImportedTree(dataRef.current, preparedTypes.data);
       const root = merged.some(p => p.id === mainId) ? mainId : getInitialMainId(merged);
       const stats = getImportLayoutStats(merged);
       if (exceedsImportLayoutLimits(stats, IMPORT_LAYOUT_LIMITS)) {
-        setPendingImport({ data: merged, mainId: root, ...stats, fileName: file.name, reason: 'threshold', appendCount: imported.length });
-      } else await applyAppendedData(merged, root, 'detailed', file.name, imported.length);
+        setPendingImport({ data: merged, mainId: root, ...stats, fileName: file.name, reason: 'threshold', appendCount: imported.length, relationshipTypes: preparedTypes.definitions });
+      } else await applyAppendedData(merged, root, 'detailed', file.name, imported.length, preparedTypes.definitions);
     } catch (error) {
       console.error('Additional tree import failed', error);
       showToast('error', getImportErrorMessage(error));
@@ -2126,7 +2151,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     }
   }
 
-  async function applyAppendedData(merged: Data, root: string, mode: LayoutMode, fileName: string, addedCount: number) {
+  async function applyAppendedData(merged: Data, root: string, mode: LayoutMode, fileName: string, addedCount: number, definitions = relationshipTypesRef.current) {
     startGraphUpdate();
     const previousMode = layoutMode;
     let saved = false;
@@ -2137,13 +2162,14 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       // Preserve a baseline for undo when adding to an unsaved guest sample.
       if ((!session.data?.user || activeTreeStorage === 'guest') && !guestDataSaved) await saveGuestTree(dataRef.current, mainId);
       if (session.data?.user && activeTreeStorage !== 'guest' && !accountTreeId) {
-        const created = await createAccountTree(getManualTreeTitle(dataRef.current, mainId), dataRef.current);
-        await updateAccountTree(created.id, merged);
+        const created = await createAccountTree(getManualTreeTitle(dataRef.current, mainId), dataRef.current, relationshipTypesRef.current);
+        await updateAccountTree(created.id, merged, undefined, 'update_tree', definitions);
         setAccountTreeId(created.id);
         setActiveTreeStorage('account');
         window.localStorage.setItem('gedflow-active-tree-id', created.id);
         setHistoryVersion(version => version + 1);
-      } else await persistTree(merged, root);
+      } else await persistTree(merged, root, undefined, false, 'update_tree', definitions);
+      replaceRelationshipTypes(definitions);
       saved = true;
       chartRef.current.updateData(merged).updateMainId(root)
         .applyComputedTree(hydrateLayoutTree(prepared.tree, merged), { initial: false, tree_position: 'fit' });
@@ -2167,7 +2193,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         .setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth);
       if (!saved && mode === 'detailed' && error instanceof Error && error.message.includes('Observable detailed layout could not solve')) {
         setPendingImport({ data: merged, mainId: root, ...getImportLayoutStats(merged), fileName,
-          reason: 'detailed-failed', appendCount: addedCount });
+          reason: 'detailed-failed', appendCount: addedCount, relationshipTypes: definitions });
       } else {
         console.error('Additional tree import failed', error);
         showToast('error', saved ? 'The tree was saved, but could not be displayed. Reload the page.' : getImportErrorMessage(error));
@@ -2183,6 +2209,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         ? exportHistoryArchive || await exportTreeHistoryArchive(activeTreeStorage === "account" && accountTreeId ? accountTreeId : "guest:current")
         : undefined;
       const blob = new Blob([JSON.stringify(createGedflowJson(data, {
+        relationshipTypes: relationshipTypesRef.current,
         ...(includeExportLayout && tree?.graph_links ? { layout: serializeLayoutTree(tree, tree.graph_links, data) } : {}),
         ...(archive ? { history: archive } : {}),
       }), null, 2)], { type: "application/json" });
@@ -2210,7 +2237,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   }
 
   function exportGedcom() {
-    const blob = new Blob([createGedcom(data)], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([createGedcom(data, { relationshipTypes: relationshipTypesRef.current })], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -2221,6 +2248,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
 
   async function clearGuestData() {
     await deleteGuestTree();
+    replaceRelationshipTypes([]);
     layoutRequestSequenceRef.current += 1;
     settingsSwitchSequenceRef.current += 1;
     activeLayoutAbortRef.current?.abort();
@@ -2382,6 +2410,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         <aside id="settings-sidebar" className={`sidebar${sidebarOpen ? " open" : ""}`}>
           <div>
             <SettingsTabs active={settingsTab} onChange={setSettingsTab} />
+            {readOnlyTree && <p className="editor-access-notice" role="status">View only: you have viewer access to this tree. Ask its owner for editor access to change people, relationships or custom types.
+              {accountTreeId && <> <Link to="/account/trees/$treeId" params={{ treeId: accountTreeId }}>View tree access</Link></>}
+            </p>}
             <section className="settings-panel" id="settings-panel-file" role="tabpanel" aria-labelledby="settings-tab-file" hidden={settingsTab !== "file"} tabIndex={0}>
             <div className="tree-control-group settings-import-area">
               <input
@@ -2404,6 +2435,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </div>
 
             <div className="settings-file-footer">
+            <button type="button" className="control-button" onClick={() => setSettingsTab('graph')}>{readOnlyTree ? 'View relationship types' : 'Manage relationship types'}</button>
             {guestDataSaved && (
               <div role="status">
                 <p>Guest data is stored in this browser and expires after inactivity.</p>
@@ -2414,7 +2446,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             )}
             <div className="export-actions" aria-label="Export tree">
               <button type="button" className="control-button export-json-button" onClick={openGedflowExport}>Export GedFlow</button>
-              <button type="button" className="control-button export-gedcom-button" onClick={exportGedcom} disabled={data.length === 0}>Export GEDCOM</button>
+              <button type="button" className="control-button export-gedcom-button" onClick={exportGedcom} disabled={data.length === 0 && relationshipTypes.length === 0}>Export GEDCOM</button>
             </div>
             </div>
             </section>
@@ -2487,7 +2519,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <span className="tree-filter-check-switch" aria-hidden="true" />
               <span className="tree-filter-check-content">
                 <strong>Dim deceased people</strong>
-                <small>Reduce opacity for deceased people and anyone born over 130 years ago.</small>
+                <small>Reduce opacity for people classified as deceased, including the automatic 130-year rule.</small>
               </span>
             </label>
 
@@ -2504,6 +2536,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </button>
             </section>
 
+            <section className="settings-panel" id="settings-panel-graph" role="tabpanel" aria-labelledby="settings-tab-graph" hidden={settingsTab !== 'graph'} tabIndex={0}>
+              <RelationshipTypeSettings definitions={relationshipTypes} data={data} readOnly={readOnlyTree} onChange={saveRelationshipTypes} />
+            </section>
+            <section className="settings-panel" id="settings-panel-statistics" role="tabpanel" aria-labelledby="settings-tab-statistics" hidden={settingsTab !== 'statistics'} tabIndex={0}>
+              <OpenStatisticsLink compact treeId={activeTreeStorage === 'account' && accountTreeId ? accountTreeId : 'guest:current'} />
+              {settingsTab === 'statistics' && <TreeStatistics data={data} treeId={activeTreeStorage === 'account' ? accountTreeId || undefined : 'guest:current'} canReadHistory={!readOnlyTree} />}
+            </section>
             <section className="settings-panel" id="settings-panel-history" role="tabpanel" aria-labelledby="settings-tab-history" hidden={settingsTab !== "history"} tabIndex={0}>
               {settingsTab === "history" && !readOnlyTree && <TreeHistorySummary treeId={activeTreeStorage === "account" ? accountTreeId : "guest:current"} version={historyVersion} disabled={graphUpdating || loading}
                 onOpen={revision => { setHistoryRevision(revision); setHistoryOpen(true); }} />}
@@ -2523,56 +2562,14 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               <button type="button" className="editor-close" onClick={() => { flushPersonDraft(); setSelectedPersonId(null); }} aria-label="Close editor">×</button>
             </div>
             <p className="person-editor-id">ID: {selectedPersonId}</p>
-            {readOnlyTree ? <p className="person-view-notice">View only</p> : !collaboration.canEditSelected && <p className="collaboration-lock-status" role="status">{selectedEditStatus ? `${selectedEditStatus.name} is editing this person. You can view their information.` : 'Connecting and reserving this person for editing…'}</p>}
+            {readOnlyTree ? <p className="person-view-notice">View only. Your current tree access allows viewing, not editing. The tree owner can grant editor access.</p> : !collaboration.canEditSelected && <p className="collaboration-lock-status" role="status">{selectedEditStatus ? `${selectedEditStatus.name} is editing this person. You can view their information.` : 'Connecting and reserving this person for editing…'}</p>}
             <PersonEditorTabs active={personEditorTab} onChange={setPersonEditorTab} />
             <fieldset className="collaboration-edit-fields" disabled={!readOnlyTree && !collaboration.canEditSelected}>
             <section className="person-editor-tab-panel" id="person-editor-panel-details" role="tabpanel" aria-labelledby="person-editor-tab-details" hidden={personEditorTab !== "details"} tabIndex={0} onBlurCapture={() => flushPersonDraft()}>
             <PersonDetailsFields readOnly={readOnlyTree} personDraft={personDraft} setPersonDraft={update => { if (!readOnlyTree) setPersonDraft(current => current ? typeof update === "function" ? update(current) : update : null); }} />
             </section>
             <section className="person-editor-tab-panel" id="person-editor-panel-relations" role="tabpanel" aria-labelledby="person-editor-tab-relations" hidden={personEditorTab !== "relations"} tabIndex={0}>
-              <div className="relationship-list">
-                {(["parents", "spouses", "children"] as const).map((kind) => {
-                  const relatedIds = data.find((person) => person.id === selectedPersonId)?.rels[kind] || [];
-                  const related = relatedIds.map(id => data.find(person => person.id === id)).filter((person): person is Datum => Boolean(person));
-                  const title = kind === "spouses" ? "Partners" : kind === "parents" ? "Parents" : "Children";
-                  return <fieldset key={kind} className="person-details-group relationship-group">
-                    <legend>{title} <span className="person-details-count">{related.length}</span></legend>
-                    {related.length ? <ul className="relationship-items">{related.map(person => <li className="relationship-item" key={person.id}>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="12" cy="7" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg>
-                      <span>{getDisplayName(person)}</span>
-                      {!readOnlyTree && <button type="button" onClick={() => void removeRelationship(kind, person.id)} aria-label={`Remove ${getDisplayName(person)} relationship`} title="Remove relationship">×</button>}
-                    </li>)}</ul> : <p className="relationship-empty">No {title.toLowerCase()} added.</p>}
-                  </fieldset>;
-                })}
-              </div>
-            {!readOnlyTree && <fieldset className="person-details-group relationship-create">
-              <legend>Add relationship</legend>
-              <div className="relationship-fields">
-                <label>Relationship type
-                <SearchableSelect value={relationType} onChange={(event) => setRelationType(event.target.value as RelationType)} aria-label="Relationship type">
-                  <option value="spouse">Partner</option>
-                  <option value="parent">Parent</option>
-                  <option value="child">Child</option>
-                </SearchableSelect>
-                </label>
-                <label>Person
-                <SearchableSelect value={relationPersonId} onChange={(event) => setRelationPersonId(event.target.value)} aria-label="Person to relate">
-                  <option value="">Choose a person…</option>
-                  {data.filter((person) => person.id !== selectedPersonId).map((person) => (
-                    <option key={person.id} value={person.id}>{getDisplayName(person)}</option>
-                  ))}
-                </SearchableSelect>
-                </label>
-              </div>
-              <p className="relationship-hint">The chosen person will be added as a {relationType === "spouse" ? "partner" : relationType} of {personDraft.name}.</p>
-              <div className="relationship-date-fields">
-                <label>Start date<input value={relationStartDate} onChange={(event) => setRelationStartDate(event.target.value)} placeholder="Optional" aria-label="Relationship start date" /></label>
-                <label>End date<input value={relationEndDate} onChange={(event) => setRelationEndDate(event.target.value)} placeholder="Optional" aria-label="Relationship end date" /></label>
-              </div>
-              <button type="button" className="control-button relationship-add-button" onClick={() => void addRelationship()} disabled={!relationPersonId}>
-                Add relationship
-              </button>
-            </fieldset>}
+              <RelationshipEditor key={selectedPersonId} data={data} personId={selectedPersonId} definitions={relationshipTypes} readOnly={readOnlyTree} onSave={saveRelationshipData} onManageTypes={() => { setSettingsTab('graph'); setSidebarOpen(true); }} />
             </section>
             {!readOnlyTree && <div className="person-delete-actions"><button type="button" className="person-delete-button" disabled={graphUpdating || personDeleteBusy} onClick={() => {
               flushPersonDraft();
@@ -2618,7 +2615,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             </div>
             {exportSizeSummary && <p className="gedflow-export-size">{includeExportHistory && exportHistoryLoading ? "Calculating export size…" : <>Estimated file size: <strong>{formatExportBytes(exportSizeSummary.selectedBytes)}</strong></>}</p>}
             <div className="app-dialog-actions"><button type="button" className="app-dialog-cancel" onClick={() => setGedflowExportOpen(false)} disabled={exportBusy}>Cancel</button>
-              <button type="button" className="app-dialog-confirm" onClick={() => void exportJson()} disabled={exportBusy || exportHistoryLoading || data.length === 0}>{exportBusy ? "Preparing…" : "Export file"}</button></div>
+              <button type="button" className="app-dialog-confirm" onClick={() => void exportJson()} disabled={exportBusy || exportHistoryLoading || (data.length === 0 && relationshipTypes.length === 0)}>{exportBusy ? "Preparing…" : "Export file"}</button></div>
           </section>
         </div>, document.body,
       )}

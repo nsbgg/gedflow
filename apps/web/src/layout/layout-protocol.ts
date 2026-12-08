@@ -81,7 +81,7 @@ export function serializeLayoutTree(tree: Tree, links: Link[], sourceData: Data 
       d: link.d, curve: link.curve, id: link.id, depth: link.depth,
       is_ancestry: link.is_ancestry, source: ids(link.source), target: ids(link.target),
       spouse: link.spouse, status: link.status, person_ids: link.person_ids,
-      kind: link.kind, highlight_paths: link.highlight_paths,
+      kind: link.kind, family_id: link.family_id, child_id: link.child_id, highlight_paths: link.highlight_paths,
       emptyPath: link._d(),
     })),
     dim: tree.dim, main_id: tree.main_id, is_horizontal: tree.is_horizontal,

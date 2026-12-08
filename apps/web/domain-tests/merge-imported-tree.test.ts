@@ -14,7 +14,7 @@ test('additional imports preserve existing people and isolate reused person, fam
   const imported: Data = [person('I1', 'Imported'), person('I2', 'Imported child')];
   imported[0].rels.children = ['I2'];
   imported[1].rels.parents = ['I1'];
-  imported[0].data.relations = [{ type: 'parent-child', id: 'relation-1', familyId: 'F1', personIds: ['I1', 'I2'] }];
+  imported[0].data.relations = [{ type: 'parent-child', id: 'relation-1', familyId: 'F1', personIds: ['I1', 'I2'], parentIds: ['I1'], childIds: ['I2'], customData: { familyId: 'F1' } }];
   imported[0].data.relationships = [{ type: 'child', personId: 'I2', startDate: '01.02.2000' }];
   imported[0].data.familyLinks = [{ familyId: 'F1', role: 'spouse' }];
   imported[0].data.images = [{ id: 'image-1', src: 'data:image/png;base64,AA==', name: 'Example' }];
@@ -25,7 +25,7 @@ test('additional imports preserve existing people and isolate reused person, fam
   expect(merged.map(p => p.id)).toEqual(['I1', 'I2', 'second:I1', 'second:I2']);
   expect(merged[2].rels.children).toEqual(['second:I2']);
   expect(merged[3].rels.parents).toEqual(['second:I1']);
-  expect(merged[2].data.relations[0]).toMatchObject({ id: 'second:relation-1', familyId: 'second:F1', personIds: ['second:I1', 'second:I2'] });
+  expect(merged[2].data.relations[0]).toMatchObject({ id: 'second:relation-1', familyId: 'second:F1', personIds: ['second:I1', 'second:I2'], parentIds: ['second:I1'], childIds: ['second:I2'], customData: { familyId: 'second:F1' } });
   expect(merged[2].data.relationships[0]).toMatchObject({ personId: 'second:I2', startDate: '01.02.2000' });
   expect(merged[2].data.familyLinks[0].familyId).toBe('second:F1');
   expect(merged[2].data.images[0].id).toBe('second:image-1');

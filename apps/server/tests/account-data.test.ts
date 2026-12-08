@@ -25,10 +25,10 @@ async function createUser(name: string) {
     body: JSON.stringify({ name, email: `${name}@example.test`, password }),
   }));
   expect(response.status).toBe(200);
-  const data = await response.json() as { user: { id: string } };
   const headers = new Headers({ Cookie: response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') });
   const session = await auth.api.getSession({ headers });
-  return { id: data.user.id, headers, cookie: headers.get('cookie'), caller: appRouter.createCaller({ auth: null, session, headers }) };
+  if (!session) throw new Error('Test signup did not create an authenticated session');
+  return { id: session.user.id, headers, cookie: headers.get('cookie'), caller: appRouter.createCaller({ auth: null, session, headers }) };
 }
 beforeAll(async () => {
   const migrations = new URL('../../../packages/db/src/migrations/', import.meta.url);

@@ -35,6 +35,7 @@ export const gedflowJsonV2Schema = z.object({
   people: z.array(z.object({
     id: z.string().min(1),
     gender: genderSchema,
+    lifeStatus: z.enum(['living', 'unknown', 'deceased']).optional(),
     names: z.array(z.record(z.string(), z.unknown())),
     notes: z.array(z.string()),
     events: z.array(z.record(z.string(), z.unknown())),
