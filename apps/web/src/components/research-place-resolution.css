@@ -1,0 +1,17 @@
+.research-page .research-place-resolution { display: grid; gap: 16px; margin: 16px 0 0; padding: 18px; min-width: 0; border: 1px solid #536449; border-radius: 10px; background: #20291f; }
+.research-page .research-place-resolution legend { padding-inline: 5px; color: #d3e2c1; font-size: .85rem; font-weight: 550; }
+.research-page .research-place-resolution > p { margin: 0; max-width: 70ch; font-size: .78rem; line-height: 1.65; color: #b6c4ac; }
+.research-page .research-place-resolution label { display: grid; gap: 7px; color: #bfceb5; font-size: .78rem; min-width: 0; }
+.research-page .research-place-resolution input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 9px 12px; border: 1px solid #596a50; border-radius: 7px; background: #171f17; color: #f0f3eb; font: inherit; }
+.research-page .research-manual-place-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.research-page .research-manual-place-results { margin: 0; }
+.account-page.research-page .research-manual-place-results .control-button { display: grid; gap: 6px; justify-items: start; width: 100%; text-align: left; }
+.research-page .research-manual-place-results small { color: #acbea0; font-size: .7rem; }
+.research-page .research-manual-coordinates { border-top: 1px solid #3c4d34; padding-top: 8px; }
+.research-page .research-manual-coordinates > summary { min-height: 44px; align-content: center; cursor: pointer; color: #c6d9b4; font-size: .8rem; }
+.research-page .research-manual-coordinates form { display: grid; justify-items: start; gap: 14px; padding-top: 10px; }
+.research-page .research-manual-coordinates form > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.research-page .research-place-resolution .research-manual-place-error { color: #ffb4ae; }
+.research-page .research-place-resolution :is(input,summary,button):focus-visible { outline: 2px solid #b7d48e; outline-offset: 3px; }
+.research-page .research-place-resolution .research-reset-filters { justify-self: start; min-height: 44px; border: 0; padding: 0; background: transparent; color: #bdd3a6; font-size: .78rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 500px) { .research-page .research-place-resolution { padding: 14px; } .research-page .research-manual-place-search { grid-template-columns: minmax(0, 1fr); } .research-page .research-manual-place-search > button { justify-self: start; } }

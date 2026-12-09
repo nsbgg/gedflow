@@ -16,6 +16,16 @@ export function AdditionalPersonFields({ draft, setDraft, readOnly = false }: {
   function remove(key: 'additionalNames' | 'additionalEvents' | 'residences' | 'links', index: number) {
     setDraft(current => ({ ...current, [key]: (current[key] || []).filter((_, i) => i !== index) }));
   }
+  function updateResidenceCoordinate(index: number, axis: 'latitude' | 'longitude', text: string) {
+    const value = text === '' ? null : Number(text);
+    const limit = axis === 'latitude' ? 90 : 180;
+    if (value !== null && (!Number.isFinite(value) || Math.abs(value) > limit)) return;
+    setDraft(current => ({ ...current, residences: (current.residences || []).map((residence, i) => {
+      if (i !== index) return residence;
+      const location = residence.location && typeof residence.location === 'object' ? residence.location : {};
+      return { ...residence, location: { ...location, [axis]: value } };
+    }) }));
+  }
   return <>
     <fieldset className="person-details-group extra-person-fields"><legend>Additional names</legend>
       {names.map((name, i) => <div className="extra-person-entry" key={i}>
@@ -44,6 +54,10 @@ export function AdditionalPersonFields({ draft, setDraft, readOnly = false }: {
       {residences.map((residence, i) => <div className="extra-person-entry" key={i}>
         <label>Residence {i + 1}<input readOnly={readOnly} maxLength={500} value={String(residence.place || '')} onChange={e => update('residences', i, { place: e.target.value })} /></label>
         <label>Residence date {i + 1}<input readOnly={readOnly} maxLength={120} value={String(residence.date || '')} placeholder="Date or date range" onChange={e => update('residences', i, { date: e.target.value })} /></label>
+        <details className="residence-coordinates"><summary>Map coordinates</summary><div>
+          <label>Latitude<input readOnly={readOnly} aria-label={`Residence latitude ${i + 1}`} type="number" min="-90" max="90" step="any" placeholder="52.5200" value={coordinateValue(residence.location, 'latitude')} onChange={e => updateResidenceCoordinate(i, 'latitude', e.target.value)} /></label>
+          <label>Longitude<input readOnly={readOnly} aria-label={`Residence longitude ${i + 1}`} type="number" min="-180" max="180" step="any" placeholder="13.4050" value={coordinateValue(residence.location, 'longitude')} onChange={e => updateResidenceCoordinate(i, 'longitude', e.target.value)} /></label>
+        </div><small>Add both coordinates to show this residence on the map.</small></details>
         {!readOnly && <button type="button" className="extra-person-remove" onClick={() => remove('residences', i)}>Remove residence {i + 1}</button>}
       </div>)}
       {!residences.length && <p className="relationship-empty">No residences.</p>}
@@ -61,4 +75,10 @@ export function AdditionalPersonFields({ draft, setDraft, readOnly = false }: {
     </fieldset>
     {error && <p className="create-person-error" role="alert">{error}</p>}
   </>;
+}
+
+function coordinateValue(location: unknown, axis: 'latitude' | 'longitude'): number | '' {
+  if (!location || typeof location !== 'object') return '';
+  const value = (location as Record<string, unknown>)[axis];
+  return typeof value === 'number' && Number.isFinite(value) ? value : '';
 }

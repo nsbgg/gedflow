@@ -962,7 +962,8 @@ html,
   color: #fff7f4;
 }
 
-.gedflow-export-dialog { width: min(34rem, 100%); }
+.gedflow-export-dialog { box-sizing: border-box; width: min(34rem, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (max-width: 700px) { .gedflow-export-dialog .app-dialog-close, .gedflow-export-dialog .app-dialog-actions button { min-width: 44px; min-height: 44px; } }
 .gedflow-export-options { display: grid; gap: 0; margin-top: 1rem; border-top: 1px solid var(--gf-line); }
 .gedflow-export-option { position: relative; display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; gap: 0.85rem; min-height: 4.6rem; padding: 0.85rem 0; border-bottom: 1px solid var(--gf-line); cursor: pointer; }
 .gedflow-export-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -1411,7 +1412,6 @@ html,
 :is(.gedflow, .person-editor-panel) .settings-tabs-with-labels[data-indicator-ready="true"] .sidebar-tab-indicator { transition: transform 180ms ease, width 180ms ease, height 180ms ease; }
 :is(.gedflow, .person-editor-panel) .settings-tabs-with-labels button[aria-selected="true"] { background: transparent; }
 @media (prefers-reduced-motion: reduce) { :is(.gedflow, .person-editor-panel) .settings-tabs-with-labels[data-indicator-ready="true"] .sidebar-tab-indicator { transition: none; } }
-.gedflow .settings-category-tabs button:last-child { grid-column: 1 / -1; }
 .person-editor-tab-panel { display: grid; gap: 0.75rem; outline-offset: 3px; }
 .person-editor-tab-panel[hidden] { display: none; }
 .editor-access-notice { margin: 0 0 1rem; padding: .8rem; border: 1px solid var(--gf-line, #414b42); border-radius: .5rem; color: var(--gf-muted, #b9c6b8); font-size: .85rem; line-height: 1.5; }

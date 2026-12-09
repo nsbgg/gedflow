@@ -1,5 +1,5 @@
 import { db } from "@gedflow/db";
-import { dateValue, image, person, personEvent, personImage, personName, relationship, relationshipChild, relationshipPerson } from "@gedflow/db/schema/genealogy";
+import { dateValue, image, person, personEvent, personImage, personName, relationship, relationshipChild, relationshipPerson, researchNote, researchMedia } from "@gedflow/db/schema/genealogy";
 import { and, eq, inArray } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { CanonicalDocument } from "./tree-document";
@@ -87,5 +87,20 @@ export async function syncNormalizedTree(transaction: Parameters<Parameters<type
             await transaction.insert(relationshipPerson).values(participants);
         if (children.length)
             await transaction.insert(relationshipChild).values(children);
+    }
+    if (!isDeepStrictEqual(previous?.tree.research, document.tree.research)) {
+        // Distinct per-tree rows keep research independently addressable, private
+        // and cascade-deletable, alongside the reversible document snapshot.
+        await transaction.delete(researchNote).where(eq(researchNote.treeId, treeId));
+        await transaction.delete(researchMedia).where(eq(researchMedia.treeId, treeId));
+        for (const item of document.tree.research?.notes ?? []) {
+            await transaction.insert(researchNote).values({ id: `${treeId}:research-note:${item.id}`, treeId, externalId: item.id,
+                title: item.title, text: item.text, parentId: item.parentId, personIds: item.personIds, sources: item.sources });
+        }
+        for (const item of document.tree.research?.media ?? []) {
+            await transaction.insert(researchMedia).values({ id: `${treeId}:research-media:${item.id}`, treeId, externalId: item.id,
+                title: item.title, src: item.src, date: item.date, personIds: item.personIds,
+                placeName: item.place?.name, latitude: item.place?.lat, longitude: item.place?.lon });
+        }
     }
 }

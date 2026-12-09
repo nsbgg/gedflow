@@ -31,7 +31,11 @@ export function getPersonEventDraft(person: Datum, type: 'BIRT' | 'DEAT') {
     !!value && typeof value === 'object' && 'type' in value && [type, type === 'BIRT' ? 'BIRTH' : 'DEATH'].includes(String(value.type).toUpperCase())) : undefined;
   const prefix = type === 'BIRT' ? 'birth' : 'death';
   const rawLocation = person.data[`${prefix}Location`];
-  const location = rawLocation && typeof rawLocation === 'object' ? rawLocation : event?.location && typeof event.location === 'object' ? event.location as Record<string, unknown> : undefined;
+  const legacyLocation = rawLocation && typeof rawLocation === 'object' ? rawLocation as Record<string, unknown> : undefined;
+  const eventLocation = event?.location && typeof event.location === 'object' ? event.location as Record<string, unknown> : undefined;
+  const hasCoordinates = (value: Record<string, unknown> | undefined) => typeof value?.latitude === 'number' && typeof value.longitude === 'number'
+    && Number.isFinite(value.latitude) && Number.isFinite(value.longitude) && Math.abs(value.latitude) <= 90 && Math.abs(value.longitude) <= 180;
+  const location = hasCoordinates(legacyLocation) ? legacyLocation : hasCoordinates(eventLocation) ? eventLocation : legacyLocation || eventLocation;
   return {
     date: String(person.data[type === 'BIRT' ? 'birthday' : 'deathDate'] || event?.date || ''),
     place: String(person.data[`${prefix}Place`] || event?.place || ''),

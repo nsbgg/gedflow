@@ -6,12 +6,15 @@ import type { LayoutTreeDto } from "../layout/layout-protocol";
 import { gedflowAbout } from '@gedflow/api/domain/gedflow-format';
 import { relationshipTypeDefinitionsSchema } from '@gedflow/api/domain/relationship-types';
 import { readRelationshipTypeDefinitions, type RelationshipTypeDefinition } from './relationship-type-definitions';
+import { researchDataSchema, readResearchData, pruneResearchPeople, type ResearchData } from '@gedflow/api/domain/research';
+import { mapHistoryArchiveDocuments, type HistoryArchive } from '@gedflow/api/domain/history-archive';
 
-export type GedflowExportOptions = { title?: string; layout?: LayoutTreeDto; history?: unknown; relationshipTypes?: RelationshipTypeDefinition[] };
+export type GedflowExportOptions = { title?: string; layout?: LayoutTreeDto; history?: unknown; relationshipTypes?: RelationshipTypeDefinition[]; research?: ResearchData; includeResearch?: boolean };
 
 export function parseGedflowJson(input: unknown): Data {
   if (Array.isArray(input)) return normalizeChartData(input);
   readRelationshipTypeDefinitions(input);
+  readResearchData(input);
 
   const v3 = gedflowJsonV3Schema.safeParse(input);
   if (v3.success) return normalizeChartData(fromCanonicalGenealogyTree({ ...v3.data, title: v3.data.tree.title } as unknown as CanonicalGenealogyTree));
@@ -57,13 +60,44 @@ export function createGedflowJson(data: Data, options: GedflowExportOptions = {}
     format: "gedflow" as const,
     version: 3 as const,
     about: gedflowAbout,
-    tree: { title: canonical.title, ...(options.relationshipTypes === undefined ? {} : {
+    tree: { title: canonical.title, ...(options.includeResearch === false || options.research === undefined ? {} : { research: pruneResearchPeople(researchDataSchema.parse(options.research), data.map(person => person.id)) }), ...(options.relationshipTypes === undefined ? {} : {
       relationshipTypes: relationshipTypeDefinitionsSchema.parse(options.relationshipTypes),
     }) },
     people: canonical.people,
     relationships: canonical.relationships,
     images: canonical.images,
     ...(options.layout ? { layout: options.layout } : {}),
-    ...(options.history ? { history: options.history } : {}),
+    ...(options.history ? { history: options.includeResearch === false ? withoutResearchHistory(options.history) : options.history } : {}),
   };
+}
+
+/** Apply the choice before serializing: expanded archives can exceed a browser's
+ * maximum string length. Compact dictionaries must be rebuilt to remove private strings. */
+function withoutResearchHistory(history: unknown): unknown {
+  const normalCopies = new WeakMap<object, unknown>(), treeCopies = new WeakMap<object, unknown>();
+  const visit = (value: unknown, tree = false): unknown => {
+    if (!value || typeof value !== 'object' || value instanceof Date) return value;
+    const copies = tree ? treeCopies : normalCopies;
+    if (copies.has(value)) return copies.get(value);
+    const record = value as Record<string, unknown>;
+    if (record.version === 2 && Array.isArray(record.entries) && Array.isArray(record.strings)) {
+      const mapped = mapHistoryArchiveDocuments(value as HistoryArchive, document => visit(document));
+      copies.set(value, mapped);
+      return mapped;
+    }
+    if (Array.isArray(value)) {
+      const copy: unknown[] = []; copies.set(value, copy);
+      for (const item of value) copy.push(visit(item));
+      return copy;
+    }
+    const copy: Record<string, unknown> = {}; copies.set(value, copy);
+    for (const [key, item] of Object.entries(value)) {
+      if (tree && key === 'research') continue;
+      const mapped = visit(item, key === 'tree');
+      if (key === '__proto__') Object.defineProperty(copy, key, { value: mapped, enumerable: true });
+      else copy[key] = mapped;
+    }
+    return copy;
+  };
+  return visit(history);
 }

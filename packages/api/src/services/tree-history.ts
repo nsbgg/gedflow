@@ -12,6 +12,7 @@ import { diffTreeStates, undoTreeChange, type TreeState } from "./tree-history-d
 import { syncNormalizedTree } from "./tree-storage";
 import { loadHistoryStates, storeHistoryStates } from "./tree-history-objects";
 import { treeAccess } from './tree-access';
+import { compactHistoryArchive, expandHistoryArchive, type ExpandedHistoryArchive } from '../domain/history-archive';
 import { assertUnlockedChanges, collaborativeWrite } from './collaboration';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -75,19 +76,20 @@ export async function getTreeHistory(userId: string, raw: z.input<typeof history
   return { ...metadata(entry), currentRevision: tree.revision, differences, canUndo: entry.before !== null };
 }
 
-export async function exportTreeHistory(userId: string, raw: { treeId: string }) {
-  const input = z.object({ treeId: z.string().min(1).max(200) }).strict().parse(raw);
+export async function exportTreeHistory(userId: string, raw: { treeId: string; compact?: boolean }) {
+  const input = z.object({ treeId: z.string().min(1).max(200), compact: z.boolean().default(false) }).strict().parse(raw);
   await ownedTree(userId, input.treeId);
   const entries = await db.select().from(treeHistory).where(eq(treeHistory.treeId, input.treeId)).orderBy(treeHistory.revision);
   const states = await loadHistoryStates(db, input.treeId, entries.flatMap(entry => [entry.before, entry.after]));
-  return {
+  const archive: ExpandedHistoryArchive = {
     version: 1 as const,
     entries: entries.map((entry, index) => ({
       ...metadata(entry),
-      before: states[index * 2],
-      after: states[index * 2 + 1],
+      before: states[index * 2] ?? null,
+      after: states[index * 2 + 1]!,
     })),
   };
+  return input.compact ? compactHistoryArchive(archive) : archive;
 }
 
 const historyArchiveInput = z.object({
@@ -100,13 +102,17 @@ const historyArchiveInput = z.object({
       targetRevision: z.number().int().nonnegative().nullable(), createdAt: z.coerce.date(),
       before: z.object({ title: z.string().min(1).max(160), document: canonicalDocument }).nullable(),
       after: z.object({ title: z.string().min(1).max(160), document: canonicalDocument }),
-    }).strict()).max(5000),
+    }).strict()),
   }).strict(),
 }).strict();
 
 /** Append portable revisions without removing any history already on the destination tree. */
-export async function importTreeHistory(userId: string, raw: z.input<typeof historyArchiveInput>) {
-  const input = historyArchiveInput.parse(raw);
+export async function importTreeHistory(userId: string, raw: { treeId: string; archive: unknown }) {
+  await ownedTree(userId, z.string().min(1).max(200).parse(raw.treeId));
+  let expanded: ExpandedHistoryArchive;
+  try { expanded = expandHistoryArchive(raw.archive); }
+  catch { throw new TRPCError({ code: 'BAD_REQUEST', message: 'The version history archive is invalid.' }); }
+  const input = historyArchiveInput.parse({ ...raw, archive: expanded });
   const sourceRevisions = input.archive.entries.map(entry => entry.revision);
   if (new Set(sourceRevisions).size !== sourceRevisions.length || sourceRevisions.some((revision, index) => index > 0 && revision <= sourceRevisions[index - 1]!)) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "The history archive has invalid revision ordering." });
@@ -130,7 +136,11 @@ export async function importTreeHistory(userId: string, raw: z.input<typeof hist
       targetRevision: entry.targetRevision === null ? null : revisionMap.get(entry.targetRevision) ?? entry.targetRevision + offset,
       before: references[index * 2], after: references[index * 2 + 1]!, createdAt: entry.createdAt,
     }));
-    if (rows.length) await tx.insert(treeHistory).values(rows);
+    // Keep each statement below SQLite's variable limit; every batch remains
+    // inside this transaction so a later failure rolls the entire import back.
+    for (let offset = 0; offset < rows.length; offset += 90) {
+      await tx.insert(treeHistory).values(rows.slice(offset, offset + 90));
+    }
     const revision = rows.at(-1)?.revision ?? latest?.revision ?? 0;
     await tx.update(genealogyTree).set({ revision }).where(eq(genealogyTree.id, input.treeId));
     return { revision };

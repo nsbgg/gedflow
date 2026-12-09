@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type SettingsTab = "file" | "view" | "graph" | "statistics" | "history";
 const tabs: Array<{ id: SettingsTab; label: string; path: string }> = [
@@ -9,8 +9,20 @@ const tabs: Array<{ id: SettingsTab; label: string; path: string }> = [
   { id: "statistics", label: "Statistics", path: "M5 20V10 M12 20V4 M19 20v-7" },
 ];
 
-export function SettingsTabs({ active, onChange }: { active: SettingsTab; onChange: (tab: SettingsTab) => void }) {
-  return <SidebarTabs active={active} onChange={onChange} items={tabs} prefix="settings" label="Settings categories" />;
+export function SettingsTabs({ active, onChange, onOpenResearch }: { active: SettingsTab; onChange: (tab: SettingsTab) => void; onOpenResearch: () => Promise<void> }) {
+  const [openingResearch, setOpeningResearch] = useState(false);
+  const opening = useRef(false);
+  return <SidebarTabs active={active} onChange={onChange} items={tabs} prefix="settings" label="Settings categories" action={
+    <button type="button" className="settings-research-action" aria-label="Forschung" aria-busy={openingResearch} disabled={openingResearch} onClick={() => {
+      if (opening.current) return;
+      opening.current = true;
+      setOpeningResearch(true);
+      void onOpenResearch().catch(() => {}).finally(() => { opening.current = false; setOpeningResearch(false); });
+    }}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3z M12 6v16" /></svg>
+      <span>{openingResearch ? 'Öffnen…' : 'Forschung'}</span>
+    </button>
+  } />;
 }
 
 export type PersonEditorTab = "details" | "relations";
@@ -22,8 +34,8 @@ export function PersonEditorTabs({ active, onChange }: { active: PersonEditorTab
   return <SidebarTabs active={active} onChange={onChange} items={personTabs} prefix="person-editor" label="Person editor categories" />;
 }
 
-function SidebarTabs<T extends string>({ active, onChange, items, prefix, label }: {
-  active: T; onChange: (tab: T) => void; items: Array<{ id: T; label: string; path: string }>; prefix: string; label: string;
+function SidebarTabs<T extends string>({ active, onChange, items, prefix, label, action }: {
+  active: T; onChange: (tab: T) => void; items: Array<{ id: T; label: string; path: string }>; prefix: string; label: string; action?: ReactNode;
 }) {
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -47,8 +59,9 @@ function SidebarTabs<T extends string>({ active, onChange, items, prefix, label 
     element.querySelectorAll('button').forEach(button => observer.observe(button));
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [active]);
-  return <nav ref={nav} className={`settings-tabs settings-tabs-with-labels${prefix === 'settings' ? ' settings-category-tabs' : ''}`} role="tablist" aria-label={label} data-active-index={items.findIndex(tab => tab.id === active)} style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+  return <nav ref={nav} className={`settings-tabs settings-tabs-with-labels${prefix === 'settings' ? ' settings-category-tabs' : ''}`} aria-label={label} data-active-index={items.findIndex(tab => tab.id === active)} style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
     <span className="sidebar-tab-indicator" aria-hidden="true" />
+    <div role="tablist" aria-label={label} style={{ display: 'contents' }}>
     {items.map((tab, index) => <button type="button" role="tab" id={`${prefix}-tab-${tab.id}`} key={tab.id}
       aria-label={tab.label} aria-controls={`${prefix}-panel-${tab.id}`} aria-selected={active === tab.id} tabIndex={active === tab.id ? 0 : -1}
       onClick={() => onChange(tab.id)} onKeyDown={event => {
@@ -62,5 +75,7 @@ function SidebarTabs<T extends string>({ active, onChange, items, prefix, label 
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.path} /></svg>
       <span>{tab.label}</span>
     </button>)}
+    </div>
+    {action}
   </nav>;
 }

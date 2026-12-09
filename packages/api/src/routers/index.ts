@@ -6,6 +6,7 @@ import { accountRouter } from './account';
 import { sharingRouter } from './sharing';
 import { collaborationRouter } from './collaboration';
 import { statisticsRouter } from './statistics';
+import { geocodingRouter } from './geocoding';
 
 export const appRouter = router({
   healthCheck: publicProcedure.query(() => {
@@ -24,5 +25,6 @@ export const appRouter = router({
   sharing: sharingRouter,
   collaboration: collaborationRouter,
   statistics: statisticsRouter,
+  geocoding: geocodingRouter,
 });
 export type AppRouter = typeof appRouter;

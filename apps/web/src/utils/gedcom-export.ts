@@ -2,6 +2,7 @@ import type { Data, Datum } from "../types/data";
 import { getDisplayName } from "./chart-data";
 import { normalizeGender } from "@gedflow/api/domain/gender";
 import { toCanonicalGenealogyTree } from '../domain/genealogy-model';
+import { researchDataSchema, pruneResearchPeople, type ResearchData } from '@gedflow/api/domain/research';
 
 type EventRecord = { type?: string; value?: string; date?: string; place?: string; notes?: string[]; sources?: string[]; media?: string[] };
 
@@ -35,12 +36,24 @@ function addPersonMedia(lines: string[], person: Datum) {
   }
 }
 
-export function createGedcom(data: Data, options: { relationshipTypes?: ReadonlyArray<{ id: string; label: string; type: string }> } = {}) {
+export function createGedcom(data: Data, options: { relationshipTypes?: ReadonlyArray<{ id: string; label: string; type: string }>; research?: ResearchData; includeResearch?: boolean } = {}) {
   const idFor = new Map(data.map((person, index) => [person.id, `@I${index + 1}@`]))
   const lines = ["0 HEAD", "1 SOUR GEDFLOW", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8"];
   const relationships = toCanonicalGenealogyTree(data).relationships;
   lines.push('1 _GEDFLOW_RELATIONSHIPS 1');
   for (const definition of options.relationshipTypes || []) lines.push(`1 _GEDFLOW_RELATIONSHIP_TYPE ${JSON.stringify(definition)}`);
+  if (options.research && options.includeResearch !== false) {
+    const research = pruneResearchPeople(researchDataSchema.parse(options.research), data.map(person => person.id));
+    const remapPeople = (ids: string[]) => ids.map(id => {
+      const exported = idFor.get(id);
+      if (!exported) throw new Error('Research links must refer to people in this tree');
+      return exported.replace(/@/g, '');
+    });
+    const json = JSON.stringify({ notes: research.notes.map(note => ({ ...note, personIds: remapPeople(note.personIds) })),
+      media: research.media.map(item => ({ ...item, personIds: remapPeople(item.personIds) })) });
+    const chunks = Array.from(json);
+    for (let index = 0; index < chunks.length; index += 60) lines.push(`${index === 0 ? '1 _GEDFLOW_RESEARCH' : '2 CONC'} ${chunks.slice(index, index + 60).join('')}`);
+  }
   // GEDCOM 5.5.1 has no representation for arbitrary relation types, IDs,
   // or multiple independent facts for one pair. Retain them in an extension
   // alongside standard family/pedigree/event records for other applications.

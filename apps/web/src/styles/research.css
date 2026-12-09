@@ -1,0 +1,60 @@
+.research-page { width: min(100% - 48px, 1680px); max-width: 1680px; margin-inline: auto; }
+.research-page .account-page-header { align-items: center; width: 100%; max-width: none; margin-inline: 0; }
+.account-page.research-page .control-button { width: auto; }
+.account-page.research-page .research-section-heading > .control-button { flex: 0 0 auto; margin: 0; }
+.research-page-subtitle { margin: 6px 0 0; color: var(--muted-foreground, #a5afa4); font-size: .95rem; }
+.research-navigation { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; box-sizing: border-box; padding: 5px; border: 1px solid #3c493d; border-radius: 16px; background: #1b211c; width: 100%; margin: 20px 0 0; }
+.research-navigation a { position: relative; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 9px; color: #b7beb7; text-decoration: none; padding: 11px 18px; border-radius: 11px; }
+.research-navigation-indicator { position: absolute; z-index: -1; top: 0; left: 0; width: var(--research-tab-width, 0px); height: var(--research-tab-height, 0px); transform: translate(var(--research-tab-x, 0px), var(--research-tab-y, 0px)); border-radius: 11px; background: #344230; pointer-events: none; visibility: hidden; }
+.research-navigation[data-indicator-ready=true] .research-navigation-indicator { visibility: visible; transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1), height 220ms cubic-bezier(.2,.8,.2,1); }
+.research-navigation[data-indicator-ready=true] a[aria-current=page] { background: transparent; }
+.research-navigation svg { width: 19px; height: 19px; }
+.research-navigation a[aria-current=page] { background: #344230; color: #d3e6ba; }
+.research-navigation a:hover { color: #f2f4f0; }
+@media (prefers-reduced-motion: reduce) { .research-navigation[data-indicator-ready=true] .research-navigation-indicator { transition: none; } }
+.research-page :is(a, button, input, select, textarea):focus-visible, .open-research-link:focus-visible { outline: 2px solid #b7d48e; outline-offset: 3px; }
+.research-save-status { min-height: 28px; padding-top: 6px; color: #b7d48e; font-size: .85rem; }
+.research-workspace { min-width: 0; }
+.research-geocoding { margin: 16px 0; padding: 14px 16px; border: 1px solid #53634e; border-radius: 10px; color: #c4cdc1; overflow-wrap: anywhere; }
+.research-geocoding > p { margin: 0 0 8px; }
+.research-geocoding small { display: block; margin-top: 10px; line-height: 1.6; }
+.research-geocoding a { color: #cbe0b3; }
+.research-geocoding summary { cursor: pointer; }
+.research-page .research-geocoding-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 3px 14px; margin: 0; padding: 11px 0; border-top: 1px solid #354230; }
+.research-page .research-geocoding-choice:first-of-type { margin-top: 8px; border-top: 0; }
+.research-page .research-geocoding-choice > strong { grid-column: 1; color: #dce5d5; font-size: .82rem; font-weight: 550; line-height: 1.4; overflow-wrap: anywhere; }
+.research-page .research-geocoding-choice > p { grid-column: 1; grid-row: 2; margin: 0; color: #9faa98; font-size: .72rem; line-height: 1.4; }
+.research-page .research-geocoding-choice > .research-place-resolution { grid-column: 1 / -1; margin-top: 10px; }
+.research-page .research-geocoding-choice > .research-place-resolution, .research-page .research-geocoding-choice > ul { grid-row: 4; }
+.research-page .research-place-references { grid-column: 1 / -1; grid-row: 3; min-width: 0; margin-top: 5px; }
+.research-page .research-place-references ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.research-page .research-place-references li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
+.research-page .research-place-person { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 2px 0; border: 0; background: transparent; color: #c7d9b7; font: 500 .72rem/1.5 var(--gf-font); text-align: left; overflow-wrap: anywhere; }
+.research-page button.research-place-person { min-height: 24px; cursor: pointer; }
+.research-page button.research-place-person:hover { color: #edf5e6; text-decoration: underline; text-underline-offset: 3px; }
+.research-page .research-place-person > svg { flex: 0 0 auto; }
+.research-page .research-place-reference-dates { display: flex; flex-wrap: wrap; gap: 2px 12px; color: #a4b09d; font-size: .68rem; line-height: 1.5; }
+.research-page .research-place-references > details > summary { min-height: 28px; align-content: center; margin-top: 4px; color: #b6cba3; font-size: .7rem; }
+@media (max-width: 700px) { .research-page button.research-place-person, .research-page .research-place-references > details > summary { min-height: 44px; } }
+.research-geocoding-choice ul { grid-column: 1 / -1; list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.research-geocoding-choice .control-button { white-space: normal; text-align: left; }
+.account-page.research-page .research-geocoding-choice > .research-geocoding-edit { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: inline-flex; gap: 6px; min-height: 32px; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #bfd5a5; font-size: .74rem; white-space: nowrap; }
+.account-page.research-page .research-geocoding-choice > .research-geocoding-edit:hover { background: #283523; border-color: #506246; }
+@media (max-width: 700px) { .account-page.research-page .research-geocoding-choice > .research-geocoding-edit { min-height: 44px; } .research-page .research-geocoding-choice { gap: 3px 8px; padding-block: 9px; } }
+.account-page.research-page .research-geocoding-choice .research-geocoding-result { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; width: 100%; }
+.account-page.research-page .research-geocoding-result[data-recommended=true] { border-color: #b7d48e; background: #2b3826; }
+.research-geocoding-badge { color: #d3e6ba; font-size: .75rem; font-weight: 650; }
+.research-geocoding-result small { margin: 0; color: #c4cdc1; }
+.research-readonly { margin-left: auto; border: 1px solid #59604f; border-radius: 20px; padding: 6px 12px; color: #c5cabb; }
+.open-research-link { display: flex; align-items: center; gap: 13px; padding: 16px 0; color: #f2f4f0; text-decoration: none; border-bottom: 1px solid #3c493d; margin-bottom: 16px; }
+.open-research-link strong, .open-research-link small { display: block; }
+.open-research-link small { margin-top: 4px; color: #a5afa4; line-height: 1.5; }
+.open-research-icons { display: flex; gap: 4px; color: #b7d48e; }
+.open-research-icons svg { width: 20px; height: 20px; }
+@media (max-width: 640px) {
+  .research-page { width: calc(100% - 24px); }
+  .research-navigation { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .research-navigation a { padding: 10px 12px; }
+  .research-page .account-page-header h1 { font-size: 1.45rem; overflow-wrap: anywhere; }
+  .research-page-subtitle { font-size: .85rem; }
+}

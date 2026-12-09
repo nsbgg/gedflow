@@ -4,6 +4,7 @@ GedFlow is a family-tree editor with GEDCOM and GedFlow JSON import/export, brow
 
 ## Features
 
+- **Family research** - Photograph gallery, mapped family moves, a year timeline and nested notes with citations. Available from each tree's Research tab. See [Family research](docs/research.md).
 - **Tree history** - Private web/MCP change history, field-level undo and version restoration with a before/after preview. See [Tree history](docs/tree-history.md).
 - **TypeScript** - For type safety and improved developer experience
 - **TanStack Router** - File-based routing with full type safety
@@ -148,4 +149,4 @@ Run `bun run check-types`, `bun run build`, `bun run test:backend`, `bun run tes
 
 After starting the application, also check the editor, import/export, sign-up/sign-in, and the sharing flow with synthetic accounts. Passkeys need a supported browser authenticator and HTTPS or localhost. See [hosting and operational checks](docs/self-hosting.md).
 
-Run `bun audit` before publishing or deploying. As of 2026-11-13, the lockfile has one low-severity advisory for transitive `deepmerge@4.3.1`, used by the PWA/UI tooling: [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4). No patched upstream release is available. The audit therefore currently exits nonzero; track the advisory and update the lockfile when a fix is released. Do not treat a successful build as a clean dependency audit.
+Run `bun audit` before publishing or deploying. As of 2026-12-09, the lockfile audit returns no advisories and exits successfully; see the [current dependency security review](docs/dependency-security-review.md) for updated versions and validation. The advisory feed can change independently of the lockfile. Do not treat a successful build as a clean dependency audit or a guarantee against unknown vulnerabilities.

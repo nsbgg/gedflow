@@ -4,8 +4,9 @@ import { loadGuestTree, saveGuestTree, type GuestHistoryRecord } from "./guest-t
 import { getInitialMainId } from "../utils/import-layout";
 import { createGedflowJson } from '../utils/gedflow-json';
 import type { RelationshipTypeDefinition } from '../utils/relationship-type-definitions';
+import { emptyResearchData, type ResearchData } from '@gedflow/api/domain/research';
 
-function differences(before: Data, after: Data, beforeTypes: RelationshipTypeDefinition[] = [], afterTypes: RelationshipTypeDefinition[] = []): HistoryDifference[] {
+function differences(before: Data, after: Data, beforeTypes: RelationshipTypeDefinition[] = [], afterTypes: RelationshipTypeDefinition[] = [], beforeResearch: ResearchData = emptyResearchData(), afterResearch: ResearchData = emptyResearchData()): HistoryDifference[] {
   const result: HistoryDifference[] = [];
   const oldPeople = new Map(before.map(person => [person.id, person]));
   const newPeople = new Map(after.map(person => [person.id, person]));
@@ -31,6 +32,9 @@ function differences(before: Data, after: Data, beforeTypes: RelationshipTypeDef
   }
   if (JSON.stringify(beforeTypes) !== JSON.stringify(afterTypes)) {
     result.push({ entity: 'tree', id: 'relationshipTypes', label: 'Relationship types', field: 'relationshipTypes', before: beforeTypes, after: afterTypes });
+  }
+  if (JSON.stringify(beforeResearch) !== JSON.stringify(afterResearch)) {
+    result.push({ entity: 'tree', id: 'research', label: 'Research', field: 'research', before: beforeResearch, after: afterResearch });
   }
   return result;
 }
@@ -58,8 +62,8 @@ export async function exportGuestHistory() {
     version: 1 as const,
     entries: (record?.history || []).map(entry => ({
       ...entrySummary(entry),
-      before: { title: record?.title || 'Family tree', document: createGedflowJson(entry.before, { title: record?.title, relationshipTypes: entry.beforeRelationshipTypes ?? [] }) },
-      after: { title: record?.title || 'Family tree', document: createGedflowJson(entry.after, { title: record?.title, relationshipTypes: entry.afterRelationshipTypes ?? [] }) },
+      before: { title: record?.title || 'Family tree', document: createGedflowJson(entry.before, { title: record?.title, relationshipTypes: entry.beforeRelationshipTypes ?? [], research: entry.beforeResearch ?? emptyResearchData() }) },
+      after: { title: record?.title || 'Family tree', document: createGedflowJson(entry.after, { title: record?.title, relationshipTypes: entry.afterRelationshipTypes ?? [], research: entry.afterResearch ?? emptyResearchData() }) },
     })),
   };
 }
@@ -69,7 +73,7 @@ export async function getGuestHistory(revision: number): Promise<TreeHistoryDeta
   const entry = record.history?.find(item => item.revision === revision);
   if (!entry) throw new Error("This guest revision is no longer available.");
   const currentRevision = record.history?.at(-1)?.revision || 0;
-  return { ...entrySummary(entry), currentRevision, differences: differences(entry.before, entry.after, entry.beforeRelationshipTypes, entry.afterRelationshipTypes), canUndo: revision === currentRevision };
+  return { ...entrySummary(entry), currentRevision, differences: differences(entry.before, entry.after, entry.beforeRelationshipTypes, entry.afterRelationshipTypes, entry.beforeResearch, entry.afterResearch), canUndo: revision === currentRevision };
 }
 
 export async function previewGuestHistory(revision: number, mode: "undo" | "restore"): Promise<TreeHistoryPreview> {
@@ -80,7 +84,8 @@ export async function previewGuestHistory(revision: number, mode: "undo" | "rest
   if (mode === "undo" && revision !== currentRevision) throw new Error("Only the latest guest change can be undone. Restore an earlier version instead.");
   const target = mode === "undo" ? entry.before : entry.after;
   const targetTypes = mode === 'undo' ? entry.beforeRelationshipTypes : entry.afterRelationshipTypes;
-  return { currentRevision, targetRevision: revision, mode, differences: differences(record.data, target, record.relationshipTypes, targetTypes) };
+  const targetResearch = mode === 'undo' ? entry.beforeResearch : entry.afterResearch;
+  return { currentRevision, targetRevision: revision, mode, differences: differences(record.data, target, record.relationshipTypes, targetTypes, record.research, targetResearch) };
 }
 
 export async function applyGuestHistory(preview: TreeHistoryPreview) {
@@ -93,5 +98,6 @@ export async function applyGuestHistory(preview: TreeHistoryPreview) {
   const target = preview.mode === "undo" ? entry.before : entry.after;
   const mainId = target.some(person => person.id === record.mainId) ? record.mainId : getInitialMainId(target);
   const targetTypes = preview.mode === 'undo' ? entry.beforeRelationshipTypes : entry.afterRelationshipTypes;
-  await saveGuestTree(target, mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision", undefined, targetTypes ?? []);
+  const targetResearch = preview.mode === 'undo' ? entry.beforeResearch : entry.afterResearch;
+  await saveGuestTree(target, mainId, undefined, preview.mode === "undo" ? "undo_change" : "restore_revision", undefined, targetTypes ?? [], targetResearch ?? emptyResearchData());
 }

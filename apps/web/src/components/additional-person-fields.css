@@ -5,3 +5,9 @@
 .extra-person-fields select { width: 100%; padding: .65rem; border: 1px solid #6b7568; border-radius: .4rem; background: #1c211c; color: inherit; font: inherit; }
 .extra-person-entry a { color: #b7db84; overflow-wrap: anywhere; }
 .extra-person-fields button:focus-visible, .extra-person-fields a:focus-visible { outline: 2px solid #b7db84; outline-offset: 3px; }
+.residence-coordinates summary { cursor: pointer; font-size: .85rem; color: #b7beb7; }
+.residence-coordinates > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; margin-top: .65rem; }
+.residence-coordinates label { display: grid; gap: .3rem; min-width: 0; }
+.residence-coordinates input { width: 100%; min-width: 0; box-sizing: border-box; }
+.residence-coordinates small { display: block; color: #b7beb7; font-size: .75rem; line-height: 1.5; margin-top: .5rem; }
+.residence-coordinates summary:focus-visible { outline: 2px solid #b7db84; outline-offset: 3px; }

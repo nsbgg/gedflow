@@ -103,7 +103,7 @@ export const treeRouter = router({
     }),
     history: protectedProcedure.input(historyListInput).query(({ ctx, input }) => listTreeHistory(ctx.session.user.id, input)),
     historyDetail: protectedProcedure.input(historyDetailInput).query(({ ctx, input }) => getTreeHistory(ctx.session.user.id, input)),
-    historyExport: protectedProcedure.input(historyDetailInput.pick({ treeId: true })).query(({ ctx, input }) => exportTreeHistory(ctx.session.user.id, input)),
+    historyExport: protectedProcedure.input(historyDetailInput.pick({ treeId: true }).extend({ compact: z.boolean().optional() })).query(({ ctx, input }) => exportTreeHistory(ctx.session.user.id, input)),
     historyImport: protectedProcedure.input(z.object({ treeId: z.string().min(1), archive: z.any() })).mutation(({ ctx, input }) => importTreeHistory(ctx.session.user.id, input)),
     historyPreview: protectedProcedure.input(historyPreviewInput).query(({ ctx, input }) => previewTreeHistory(ctx.session.user.id, input)),
     historyApply: protectedProcedure.input(historyApplyInput).mutation(({ ctx, input }) => applyTreeHistory(ctx.session.user.id, input)),

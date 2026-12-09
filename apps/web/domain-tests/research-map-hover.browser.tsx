@@ -1,0 +1,68 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { ResearchMap } from '../src/components/research-map';
+import { saveMapConsentCookie } from '../src/utils/research-map-preferences';
+import type { Data } from '../src/types/data';
+
+/** Isolated browser fixture: exercises React pointer/focus events and real Leaflet styles. */
+export async function checkResearchMapHover() {
+  saveMapConsentCookie('allowed');
+  document.querySelector('#qa-map-hover')?.remove();
+  const host = document.createElement('main'); host.id = 'qa-map-hover'; host.className = 'account-page research-page';
+  document.body.append(host);
+  const data: Data = ['Anna', 'Bert', 'Clara'].map((label, index) => ({ id: label, data: { gender: 'U', label, firstName: label, lastName: 'Test', birthday: '1800', birthPlace: `${label} Start`, birthLocation: { latitude: index === 2 ? 50 : 50 + index, longitude: 10 }, deathDate: '1900', deathPlace: `${label} Ende`, deathLocation: { latitude: 53 + index, longitude: 16 } }, rels: { parents: [], spouses: [], children: [] } }));
+  const root = createRoot(host);
+  flushSync(() => root.render(<ResearchMap data={data} research={{ notes: [], media: [] }} showPlaceList onPersonSelect={() => {}} />));
+  const wait = async (check: () => boolean, message: string) => {
+    for (let i = 0; i < 150 && !check(); i++) await new Promise(r => setTimeout(r, 20));
+    if (!check()) throw new Error(message);
+  };
+  const line = (id: string) => host.querySelector<SVGPathElement>(`.research-journey-line[data-person-id="${id}"]`)!;
+  await wait(() => !!line('Anna'), 'Map must render routes');
+  const pin = host.querySelector<HTMLElement>('.leaflet-marker-pane [role=button]')!;
+  const pane = host.querySelector<HTMLElement>('.leaflet-map-pane')!;
+  const position = pane.style.transform;
+  pin.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  await wait(() => line('Anna').getAttribute('stroke-width') === '4' && line('Clara').getAttribute('stroke-width') === '4' && line('Bert').getAttribute('stroke-opacity') === '0.35', 'Pin hover must softly highlight all linked people');
+  if (pane.style.transform !== position) throw new Error('Pin hover must preserve map viewport');
+  pin.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+  await wait(() => line('Anna').getAttribute('stroke-width') === '2', 'Pin leave must restore normal styling');
+  const rows = [...host.querySelectorAll<HTMLElement>('.research-place-list li')];
+  const row = rows.find(row => row.textContent?.includes('Anna'))!;
+  const other = rows.find(row => row.textContent?.includes('Bert'))!;
+  flushSync(() => row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  await wait(() => line('Anna').getAttribute('stroke-width') === '5' && line('Bert').getAttribute('stroke-opacity') === '0.16', 'Hover must highlight only the card person');
+  flushSync(() => row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
+  await wait(() => line('Anna').getAttribute('stroke-width') === '2', 'Leaving must restore normal routes');
+  const marker = host.querySelector<HTMLElement>('.research-map-pin') || host.querySelector<HTMLElement>('.leaflet-marker-pane [role=button]')!;
+  marker.click();
+  await wait(() => !!host.querySelector('[data-highlight-person="Anna"]'), 'Anna popup must open');
+  host.querySelector<HTMLButtonElement>('[data-highlight-person="Anna"]')!.click();
+  await wait(() => line('Anna').getAttribute('stroke-width') === '5', 'Pinned highlight must work');
+  pin.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  await wait(() => line('Clara').getAttribute('stroke-width') === '4', 'Pin preview must temporarily override selection');
+  pin.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+  await wait(() => line('Anna').getAttribute('stroke-width') === '5' && line('Clara').getAttribute('stroke-opacity') === '0.16', 'Pin leave must restore pinned selection');
+  pin.focus();
+  await wait(() => line('Clara').getAttribute('stroke-width') === '4', 'Pin keyboard focus must preview its people');
+  pin.blur();
+  await wait(() => line('Anna').getAttribute('stroke-width') === '5', 'Pin blur must restore pinned selection');
+  other.querySelector<HTMLButtonElement>('button')!.focus();
+  await wait(() => line('Bert').getAttribute('stroke-width') === '5', 'Keyboard focus must preview Bert');
+  other.querySelector<HTMLButtonElement>('button')!.blur();
+  await wait(() => line('Anna').getAttribute('stroke-width') === '5', 'Blur must restore pinned Anna');
+  const clear = host.querySelector<HTMLButtonElement>('.research-map-actions .research-highlight-clear');
+  if (!clear?.querySelector('svg') || !clear.getAttribute('aria-label') || !clear.title) throw new Error('Map toolbar needs named reset icon');
+  if (getComputedStyle(clear).visibility !== 'visible' || !clear.getClientRects().length) throw new Error('Reset must stay visible with the person popup open');
+  clear.click();
+  await wait(() => line('Anna').getAttribute('stroke-width') === '2', 'Toolbar reset must clear selection');
+  const filter = host.querySelector<HTMLButtonElement>('.research-map-actions [aria-controls="research-map-filters"]');
+  if (!filter) throw new Error('Map toolbar must include filters');
+  filter.click();
+  await wait(() => !host.querySelector<HTMLElement>('#research-map-filters')!.hidden, 'Toolbar filters must open');
+  flushSync(() => other.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  await wait(() => line('Bert').getAttribute('stroke-width') === '5', 'Preview must start before timeline changes');
+  flushSync(() => root.render(<ResearchMap data={data.map(person => ({ ...person, data: { ...person.data, deathDate: '1901' } }))} research={{ notes: [], media: [] }} showPlaceList onPersonSelect={() => {}} />));
+  await wait(() => line('Anna').getAttribute('stroke-opacity') === '1' && line('Bert').getAttribute('stroke-width') === '2', 'Changed timeline must clear stale preview');
+  return ['Soft shared-pin preview', 'Pin preview preserves viewport', 'Pin hover/focus restores pinned selection', 'Hover person only', 'Restore on leave', 'Focus preview', 'Restore pinned selection', 'Toolbar reset icon', 'Toolbar filters', 'Clear stale preview after timeline change'];
+}

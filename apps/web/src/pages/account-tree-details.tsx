@@ -8,6 +8,9 @@ import { createGedflowJson, parseGedflowJson } from "../utils/gedflow-json";
 import { readRelationshipTypeDefinitions } from '../utils/relationship-type-definitions';
 import { RelationshipTypeSettings } from '../components/relationship-type-settings';
 import { OpenStatisticsLink, TreeStatistics } from '../components/tree-statistics';
+import { OpenResearchLink } from '../components/open-research-link';
+import { readResearchData } from '@gedflow/api/domain/research';
+import '../styles/research.css';
 import { TreeSharing } from '../components/tree-sharing';
 
 export default function AccountTreeDetailsPage() {
@@ -128,6 +131,7 @@ export default function AccountTreeDetailsPage() {
           <OpenStatisticsLink treeId={tree.id} />
           <TreeStatistics data={parseGedflowJson(tree.data)} treeId={tree.id} canReadHistory={tree.role !== 'viewer'} />
         </section>
+        <section className="account-page-card account-tree-details-card"><OpenResearchLink treeId={tree.id} /></section>
       </div>
       <div className="account-tree-details-column">
         <section className="account-page-card account-tree-details-card">
@@ -135,7 +139,7 @@ export default function AccountTreeDetailsPage() {
           <RelationshipTypeSettings definitions={readRelationshipTypeDefinitions(tree.data)} data={parseGedflowJson(tree.data)} readOnly={tree.role === 'viewer'} onChange={async definitions => {
             const data = parseGedflowJson(tree.data);
             const result = await updateAccountTree(tree.id, data, undefined, 'update_tree', definitions);
-            setTree({ ...tree, data: createGedflowJson(data, { title: tree.title, relationshipTypes: definitions }), revision: result.revision });
+            setTree({ ...tree, data: createGedflowJson(data, { title: tree.title, relationshipTypes: definitions, research: readResearchData(tree.data) }), revision: result.revision });
           }} />
         </section>
         <section className="account-page-card account-tree-details-card">

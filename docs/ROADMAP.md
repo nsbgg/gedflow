@@ -2,7 +2,7 @@
 
 Verbindliche Produktliste nach Nutzerprioritäten. Diese Roadmap liegt im aktiven
 Git-Repository. Sie ersetzt für die weitere Umsetzung die ältere Planung im
-übergeordneten Dokumentationsordner. Stand: 07.12.2026.
+übergeordneten Dokumentationsordner. Stand: 08.12.2026.
 
 Status: **Offen**, **Teilweise umgesetzt**, **Umgesetzt**.
 Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig ist.
@@ -44,7 +44,8 @@ Ein vorhandener Teilbereich bedeutet noch nicht, dass der gesamte Punkt fertig i
 - **Punkt 10 – Umgesetzt:** private Einladungslinks, Eigentümer/Bearbeiter/Betrachter,
   Widerruf, gemeinsame History und serverseitiger Schutz lebender Personen.
   Siehe [Freigaben](tree-sharing.md). Punkte 1, 2, 4 und 12 sind jetzt im
-  bestätigten Umfang umgesetzt; langfristig offen bleibt Punkt 13.
+  bestätigten Umfang umgesetzt. Punkt 13 ist mit Galerie, Ortswechseln,
+  Zeitansicht und verknüpften Forschungsnotizen umgesetzt.
   Live-Änderungen, Personensperren mit Präsenz-Avataren und Rechte-Popup sowie
   gemeinsame Layout-Ergebnisse sind für eine API-Instanz umgesetzt.
 
@@ -185,13 +186,22 @@ und Berechnungsregeln werden angezeigt. Kontobeiträge sind nur für Eigentümer
 und Bearbeiter sichtbar; importierte fremde Historie wird niemandem zugeschrieben.
 Gastdaten bleiben auch auf der Statistikseite temporär. Siehe [Statistik](statistics.md).
 
-### 13. Langfristige Ansichten und Wissenssammlung — Offen
+### 13. Langfristige Ansichten und Wissenssammlung — Umgesetzt
 
 - Bildergalerie mit Geolocation und Kartenansicht für Bilder.
 - Familienumzüge/Ortswechsel visualisieren: Geburts-/Sterbeorte markieren und
   mit Pfaden verbinden.
 - Zeitansicht: Timeline unten, Graph oder Karte darüber; zeitlich passende Daten anzeigen.
 - Allgemeiner Notizbereich mit Unternotizen und Verknüpfungen zu Quellen.
+
+Verfügbar unter `/research`, im Forschung-Tab des Editors und über die
+Kontobaum-Details. Bilder können Personen, Datum und Koordinaten erhalten.
+Die Ortskarte verbindet datierte Lebensstationen; die Zeitansicht zeigt die
+bis zum gewählten Jahr erfassten Ereignisse. Ortsangaben ohne Koordinaten
+bleiben in der Liste sichtbar. Notizen unterstützen Hierarchie, Personenlinks
+und Quellenzitate. Forschungsdaten bleiben privat, werden versioniert und
+in GedFlow JSON sowie einer GEDCOM-Erweiterung mitgespeichert.
+Siehe [Familienforschung](research.md).
 
 ## Bereits vorhandene Grundlage
 

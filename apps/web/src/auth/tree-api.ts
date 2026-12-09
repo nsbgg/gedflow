@@ -2,6 +2,8 @@ import type { Data } from "../types/data";
 import { createGedflowJson } from "../utils/gedflow-json";
 import { readRelationshipTypeDefinitions, type RelationshipTypeDefinition } from '../utils/relationship-type-definitions';
 import { applyGuestHistory, exportGuestHistory, getGuestHistory, listGuestHistory, previewGuestHistory } from "../storage/guest-history";
+import { emptyResearchData, readResearchData, researchDataSchema, pruneResearchPeople, type ResearchData } from '@gedflow/api/domain/research';
+import { compactHistoryArchive, expandHistoryArchive, type HistoryArchive } from '@gedflow/api/domain/history-archive';
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || "http://localhost:3000";
 type TrpcResponse<T> = {
     result?: {
@@ -55,14 +57,17 @@ async function callTreeApi<T>(procedure: "create" | "get" | "update" | "delete" 
 }
 const treeRevisions = new Map<string, number>();
 const treeRelationshipTypes = new Map<string, RelationshipTypeDefinition[]>();
+const treeResearch = new Map<string, ResearchData>();
 export const knownTreeRevision = (id: string) => treeRevisions.get(id);
-export async function createAccountTree(title: string, data: Data, relationshipTypes: RelationshipTypeDefinition[] = []) {
+export async function createAccountTree(title: string, data: Data, relationshipTypes: RelationshipTypeDefinition[] = [], research: ResearchData = emptyResearchData()) {
+    const savedResearch = pruneResearchPeople(researchDataSchema.parse(research), data.map(person => person.id));
     const created = await callTreeApi<{
         id: string;
         revision: number;
-    }>("create", { title, sourceFormat: "native", data: createGedflowJson(data, { relationshipTypes }) });
+    }>("create", { title, sourceFormat: "native", data: createGedflowJson(data, { relationshipTypes, research: savedResearch }) });
     treeRevisions.set(created.id, created.revision);
     treeRelationshipTypes.set(created.id, structuredClone(relationshipTypes));
+    treeResearch.set(created.id, structuredClone(savedResearch));
     return created;
 }
 export type AccountTree = {
@@ -90,19 +95,22 @@ export async function getAccountTree(id: string, isCurrent = () => true) {
     if (tree) {
         treeRevisions.set(tree.id, tree.revision);
         treeRelationshipTypes.set(tree.id, readRelationshipTypeDefinitions(tree.data));
+        treeResearch.set(tree.id, readResearchData(tree.data));
     }
     return tree;
 }
-export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" | "create_person" | "delete_person" = "update_tree", relationshipTypes = treeRelationshipTypes.get(id)) {
+export async function updateAccountTree(id: string, data: Data, title?: string, operation: "update_tree" | "update_person" | "create_person" | "delete_person" = "update_tree", relationshipTypes = treeRelationshipTypes.get(id), research = treeResearch.get(id)) {
     const expectedRevision = treeRevisions.get(id);
     if (expectedRevision === undefined)
         throw new Error("Reload this tree before saving changes");
+    const savedResearch = research === undefined ? undefined : pruneResearchPeople(researchDataSchema.parse(research), data.map(person => person.id));
     const result = await callTreeApi<{
         updated: boolean;
         revision: number;
-    }>("update", { id, expectedRevision, ...(title ? { title } : {}), operation, data: createGedflowJson(data, { relationshipTypes }) });
+    }>("update", { id, expectedRevision, ...(title ? { title } : {}), operation, data: createGedflowJson(data, { relationshipTypes, research: savedResearch }) });
     treeRevisions.set(id, result.revision);
     if (relationshipTypes !== undefined) treeRelationshipTypes.set(id, structuredClone(relationshipTypes));
+    if (savedResearch !== undefined) treeResearch.set(id, structuredClone(savedResearch));
     return result;
 }
 export function deleteAccountTree(id: string) {
@@ -119,9 +127,13 @@ export type TreeHistoryPreview = { currentRevision: number; targetRevision: numb
 export type TreeHistoryArchive = { version: 1; entries: Array<TreeHistoryEntry & { before: unknown; after: unknown }> };
 export const listTreeHistory = (treeId: string, beforeRevision?: number) => treeId === "guest:current" ? listGuestHistory(beforeRevision) : callTreeApi<TreeHistoryList>("history", { treeId, beforeRevision });
 export const getTreeHistory = (treeId: string, revision: number) => treeId === "guest:current" ? getGuestHistory(revision) : callTreeApi<TreeHistoryDetail>("historyDetail", { treeId, revision });
-export const exportTreeHistoryArchive = (treeId: string) => treeId === "guest:current" ? exportGuestHistory() : callTreeApi<TreeHistoryArchive>("historyExport", { treeId });
-export async function importTreeHistoryArchive(treeId: string, archive: TreeHistoryArchive) {
-    const result = await callTreeApi<{ revision: number }>("historyImport", { treeId, archive });
+export async function exportTreeHistoryArchive(treeId: string): Promise<HistoryArchive> {
+    const archive = treeId === "guest:current" ? await exportGuestHistory() : await callTreeApi<HistoryArchive>("historyExport", { treeId, compact: true });
+    return archive.version === 2 ? archive : compactHistoryArchive(expandHistoryArchive(archive));
+}
+export async function importTreeHistoryArchive(treeId: string, archive: TreeHistoryArchive | HistoryArchive) {
+    const compact = compactHistoryArchive(expandHistoryArchive(archive));
+    const result = await callTreeApi<{ revision: number }>("historyImport", { treeId, archive: compact });
     treeRevisions.set(treeId, result.revision);
     return result;
 }

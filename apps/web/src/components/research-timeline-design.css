@@ -1,0 +1,49 @@
+.research-page .research-timeline-period { align-self: center; padding: 8px 12px; border: 1px solid #49513e; border-radius: 8px; color: #d4b68b; font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.research-page .research-timeline:not(.research-timeline-empty) { padding-bottom: 110px; }
+.research-page .research-timeline-controls { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 20; box-sizing: border-box; width: min(calc(100% - 32px), 1100px); padding: 4px 14px 3px; margin: 0; border: 1px solid #60734f; border-radius: 12px; background: #232e22; box-shadow: 0 -3px 20px #11180f40; }
+.research-page .research-timeline .research-map-frame:has(.research-map-consent) { z-index: 21; }
+.research-page .research-timeline-controls .research-timeline-control-heading { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 24px; align-items: center; gap: 12px; min-height: 24px; padding: 0; }
+.research-page .research-timeline-control-heading > label { display: inline-flex; align-items: center; gap: 7px; min-width: 0; margin: 0; color: #b7c3af; font-size: .78rem; line-height: 1.2; white-space: nowrap; }
+.research-page .research-timeline-control-heading output { margin: 0; color: #eef4e6; font-size: 1.1rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 550; font-variant-numeric: tabular-nums; }
+.research-page .research-timeline-control-heading > .research-timeline-entry-count { display: inline-flex; align-items: baseline; justify-self: end; gap: 5px; margin: 0; color: #a7b59d; font-size: .72rem; line-height: 1.2; white-space: nowrap; }
+.research-page .research-timeline-entry-count > strong { color: #d4dfcb; font-weight: 550; font-variant-numeric: tabular-nums; }
+.research-page .research-timeline-ticks { height: 17px; margin: 0 7px; }
+.research-page .research-timeline-tick { height: 6px; background: #859c73; }
+.research-page .research-timeline-minor-ticks { position: relative; height: 0; margin-inline: 7px; pointer-events: none; }
+.research-page .research-timeline-minor-tick { position: absolute; bottom: 0; width: 1px; height: 3px; background: #718268; }
+.research-page .research-timeline-tick > span { bottom: 7px; color: #b8c5ae; font-size: .62rem; }
+.research-page .research-timeline-ticks[data-density=dense] .research-timeline-tick > span { display: none; }
+.research-page .research-timeline-ticks[data-density=dense] .research-timeline-tick:nth-child(10n + 1) > span { display: block; }
+/* Keep the slider's 44px hit area; overlap only the passive scale's empty space. */
+.research-page .research-timeline-controls input[type=range] { height: 44px; margin: -12px 0 0; accent-color: #b7d48e; }
+.research-page .research-timeline-bounds { margin: -12px 0 0; color: #98a88f; pointer-events: none; }
+.research-page .research-timeline-bounds > span { font-size: .65rem; }
+.research-page .research-timeline-help { position: relative; z-index: 2; width: 24px; height: 24px; }
+.research-page .research-timeline-help > summary { position: absolute; top: -10px; left: -10px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 6px; list-style: none; color: #b5c8a4; cursor: pointer; }
+.research-page .research-timeline-help > summary > svg { width: 14px; height: 14px; }
+.research-page .research-timeline-help > summary::-webkit-details-marker { display: none; }
+.research-page .research-timeline-help[open] > summary { background: transparent; color: #e3f0d7; }
+.research-page .research-timeline-help > p { position: absolute; z-index: 30; right: 0; bottom: 40px; box-sizing: border-box; width: min(330px, calc(100vw - 64px)); padding: 16px 18px; margin: 0; border: 1px solid #687c5c; border-radius: 12px; background: #202a20; color: #d3dfcb; font-size: .8rem; line-height: 1.7; box-shadow: 0 8px 30px #0005; }
+.research-page .research-timeline-empty { display: grid; justify-items: center; gap: 14px; padding: 70px 20px; border: 1px dashed #46543f; border-radius: 14px; background: #1a211b; text-align: center; }
+.research-page .research-timeline-empty > svg { color: #b7d48e; }
+.research-page .research-timeline-empty h2 { margin: 0; font-size: 1.25rem; }
+.research-page .research-timeline-empty p { max-width: 52ch; margin: 0; color: #b7c1af; line-height: 1.8; }
+@media (max-width: 700px) {
+  .research-page .research-timeline-ticks[data-density=normal] .research-timeline-tick:nth-child(even) > span,
+  .research-page .research-timeline-ticks[data-density=medium] .research-timeline-tick > span,
+  .research-page .research-timeline-ticks[data-density=dense] .research-timeline-tick > span { display: none; }
+  .research-page .research-timeline-ticks[data-density=medium] .research-timeline-tick:nth-child(5n + 1) > span,
+  .research-page .research-timeline-ticks[data-density=dense] .research-timeline-tick:nth-child(25n + 1) > span { display: block; }
+  .research-page .research-timeline .research-section-heading { align-items: start; }
+  .research-page .research-timeline-period { padding: 6px 8px; font-size: .72rem; }
+  .research-page .research-timeline-controls { bottom: max(8px, env(safe-area-inset-bottom)); padding: 8px 10px 3px; }
+  .research-page .research-timeline:not(.research-timeline-empty) { padding-bottom: 150px; }
+  .research-page .research-timeline-controls .research-timeline-control-heading { grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 4px 8px; }
+  .research-page .research-timeline-control-heading > label { grid-column: 1; grid-row: 1; }
+  .research-page .research-timeline-control-heading > .research-timeline-entry-count { grid-column: 1; grid-row: 2; justify-self: start; }
+  .research-page .research-timeline-control-heading > .research-timeline-help { grid-column: 2; grid-row: 1; }
+  .research-page .research-timeline-control-heading > label { font-size: .73rem; }
+  .research-page .research-timeline-control-heading output { font-size: 1.1rem; }
+  .research-page .research-timeline-control-heading > .research-timeline-entry-count { font-size: .68rem; gap: 4px; }
+  .research-page .research-timeline-empty { padding-block: 48px; }
+}

@@ -107,6 +107,25 @@ export const note = sqliteTable("genealogy_note", {
   id: text("id").primaryKey(), treeId: text("tree_id").notNull().references(() => genealogyTree.id, { onDelete: "cascade" }), entityType: text("entity_type").notNull(), entityId: text("entity_id").notNull(), text: text("text").notNull(), visibility: text("visibility", { enum: ["private", "shared"] }).default("private").notNull(), createdAt: createdAt(), updatedAt: updatedAt(),
 }, (table) => [index("genealogy_note_entity_idx").on(table.entityType, table.entityId)]);
 
+/** Tree research is independent of person records, so deleting a person keeps
+ * notes and photographs while removing their person links in the document. */
+export const researchNote = sqliteTable('genealogy_research_note', {
+  id: text('id').primaryKey(),
+  treeId: text('tree_id').notNull().references(() => genealogyTree.id, { onDelete: 'cascade' }),
+  externalId: text('external_id').notNull(),
+  title: text('title').notNull(), text: text('text').notNull(), parentId: text('parent_id'),
+  personIds: text('person_ids', { mode: 'json' }).$type<string[]>().notNull(),
+  sources: text('sources', { mode: 'json' }).$type<Array<{ title: string; url?: string; citation?: string }>>().notNull(),
+}, table => [index('research_note_tree_idx').on(table.treeId)]);
+
+export const researchMedia = sqliteTable('genealogy_research_media', {
+  id: text('id').primaryKey(),
+  treeId: text('tree_id').notNull().references(() => genealogyTree.id, { onDelete: 'cascade' }),
+  externalId: text('external_id').notNull(), title: text('title').notNull(), src: text('src').notNull(), date: text('date'),
+  personIds: text('person_ids', { mode: 'json' }).$type<string[]>().notNull(),
+  placeName: text('place_name'), latitude: real('latitude'), longitude: real('longitude'),
+}, table => [index('research_media_tree_idx').on(table.treeId)]);
+
 export const importSession = sqliteTable("genealogy_import_session", {
   id: text("id").primaryKey(), treeId: text("tree_id").references(() => genealogyTree.id, { onDelete: "cascade" }), userId: text("user_id").references(() => user.id, { onDelete: "set null" }), sourceFormat: text("source_format", { enum: ["gedcom", "json"] }).notNull(), fileName: text("file_name"), sourceVersion: text("source_version"), status: text("status", { enum: ["queued", "processing", "completed", "failed"] }).notNull(), errorData: text("error_data", { mode: "json" }), rawContentKey: text("raw_content_key"), expiresAt: integer("expires_at", { mode: "timestamp_ms" }), createdAt: createdAt(), completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 }, (table) => [index("import_session_tree_idx").on(table.treeId), index("import_session_user_idx").on(table.userId)]);

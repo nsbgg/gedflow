@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { genderSchema } from "../domain/gender";
 import { relationshipTypeDefinitionsSchema } from '../domain/relationship-types';
+import { researchDataSchema } from '../domain/research';
 
 export const canonicalDocument = z.object({
   format: z.literal("gedflow"),
@@ -8,7 +9,7 @@ export const canonicalDocument = z.object({
   // retaining the same canonical tree payload as v2. Accept both versions
   // so newer clients can save imported trees to an account.
   version: z.union([z.literal(2), z.literal(3)]),
-  tree: z.object({ title: z.string().min(1), relationshipTypes: relationshipTypeDefinitionsSchema.optional() }).passthrough(),
+  tree: z.object({ title: z.string().min(1), relationshipTypes: relationshipTypeDefinitionsSchema.optional(), research: researchDataSchema.optional() }).passthrough(),
   people: z.array(z.object({
     id: z.string().min(1),
     externalId: z.string().optional(),
@@ -58,6 +59,9 @@ export function validateDocumentReferences(document: CanonicalDocument) {
   }
   validateDirectedRelationshipCycles(document);
   if (document.images.some(image => image.personId && !people.has(image.personId))) throw new Error("Image person does not belong to this tree");
+  if ([...(document.tree.research?.notes ?? []), ...(document.tree.research?.media ?? [])].some(item => item.personIds.some(id => !people.has(id)))) {
+    throw new Error('Research links must refer to people in this tree');
+  }
 }
 
 /** Preserve imported family groups, including incomplete GEDCOM families.

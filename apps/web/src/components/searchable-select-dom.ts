@@ -43,7 +43,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
   else list.tabIndex = -1;
   popup.append(list);
   const keyboardTarget = searchable ? search : list;
-  document.body.append(popup);
+  (wrapper.closest('[data-select-popup-root]') || document.body).append(popup);
 
   const label = select.getAttribute("aria-label")
     || select.labels?.[0]?.firstChild?.textContent?.trim()
@@ -168,7 +168,7 @@ export function mountSearchableSelect(select: HTMLSelectElement, wrapper: HTMLEl
     else if (event.key === "Home") { event.preventDefault(); setActive(0, true); }
     else if (event.key === "End") { event.preventDefault(); setActive(visibleOptions.length - 1, true); }
     else if ((event.key === "Enter" || (!searchable && event.key === " ")) && visibleOptions[activeIndex]) { event.preventDefault(); choose(visibleOptions[activeIndex]); }
-    else if (event.key === "Tab") close();
+    else if (event.key === "Tab") close(true);
   }
 
   function sync() {

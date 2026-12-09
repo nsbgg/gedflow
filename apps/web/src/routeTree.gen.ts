@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as EditorRouteImport } from './routes/editor'
+import { Route as ResearchRouteImport } from './routes/research'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as StatisticsRouteImport } from './routes/statistics'
 import { Route as TwoFactorRouteImport } from './routes/two-factor'
@@ -44,6 +45,11 @@ const DocsRoute = DocsRouteImport.update({
 const EditorRoute = EditorRouteImport.update({
   id: '/editor',
   path: '/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchRoute = ResearchRouteImport.update({
+  id: '/research',
+  path: '/research',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/docs': typeof DocsRouteWithChildren
   '/editor': typeof EditorRoute
+  '/research': typeof ResearchRoute
   '/reset-password': typeof ResetPasswordRoute
   '/statistics': typeof StatisticsRoute
   '/two-factor': typeof TwoFactorRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/editor': typeof EditorRoute
+  '/research': typeof ResearchRoute
   '/reset-password': typeof ResetPasswordRoute
   '/statistics': typeof StatisticsRoute
   '/two-factor': typeof TwoFactorRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/docs': typeof DocsRouteWithChildren
   '/editor': typeof EditorRoute
+  '/research': typeof ResearchRoute
   '/reset-password': typeof ResetPasswordRoute
   '/statistics': typeof StatisticsRoute
   '/two-factor': typeof TwoFactorRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/docs'
     | '/editor'
+    | '/research'
     | '/reset-password'
     | '/statistics'
     | '/two-factor'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/editor'
+    | '/research'
     | '/reset-password'
     | '/statistics'
     | '/two-factor'
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/docs'
     | '/editor'
+    | '/research'
     | '/reset-password'
     | '/statistics'
     | '/two-factor'
@@ -222,6 +234,7 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   DocsRoute: typeof DocsRouteWithChildren
   EditorRoute: typeof EditorRoute
+  ResearchRoute: typeof ResearchRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   StatisticsRoute: typeof StatisticsRoute
   TwoFactorRoute: typeof TwoFactorRoute
@@ -256,6 +269,13 @@ declare module '@tanstack/react-router' {
       path: '/editor'
       fullPath: '/editor'
       preLoaderRoute: typeof EditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research': {
+      id: '/research'
+      path: '/research'
+      fullPath: '/research'
+      preLoaderRoute: typeof ResearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -374,6 +394,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   DocsRoute: DocsRouteWithChildren,
   EditorRoute: EditorRoute,
+  ResearchRoute: ResearchRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   StatisticsRoute: StatisticsRoute,
   TwoFactorRoute: TwoFactorRoute,

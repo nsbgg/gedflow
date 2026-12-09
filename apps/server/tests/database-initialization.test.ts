@@ -24,10 +24,10 @@ test('first start creates the schema and repeat starts preserve data', async () 
     expect(await initializeLocalDatabase(client, url)).toBe(true);
     const { rows } = await client.execute("SELECT name FROM sqlite_master WHERE type='table'");
     const names = rows.map(row => row.name);
-    for (const table of ['user', 'session', 'account', 'passkey', 'two_factor', 'genealogy_person', 'genealogy_tree', 'genealogy_tree_member', 'genealogy_tree_invitation', 'genealogy_tree_history', 'layout_snapshot', 'mcp_token']) {
+    for (const table of ['user', 'session', 'account', 'passkey', 'two_factor', 'genealogy_person', 'genealogy_tree', 'genealogy_tree_member', 'genealogy_tree_invitation', 'genealogy_tree_history', 'layout_snapshot', 'mcp_token', 'genealogy_research_note', 'genealogy_research_media']) {
       expect(names).toContain(table);
     }
-    expect((await client.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(10);
+    expect((await client.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(11);
     expect((await client.execute('PRAGMA table_info(two_factor)')).rows.map(row => row.name)).toContain('locked_until');
     await client.execute("INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES ('persisted', 'Test', 'test@example.test', 0, 0, 0)");
   } finally { client.close(); }
@@ -36,7 +36,7 @@ test('first start creates the schema and repeat starts preserve data', async () 
   try {
     expect(await initializeLocalDatabase(reopened, url)).toBe(false);
     expect((await reopened.execute('SELECT id FROM user')).rows[0]?.id).toBe('persisted');
-    expect((await reopened.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(10);
+    expect((await reopened.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(11);
   } finally { reopened.close(); }
 });
 

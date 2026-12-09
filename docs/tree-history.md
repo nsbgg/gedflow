@@ -8,6 +8,14 @@ other Settings tabs group import/export under **Datei** and graph controls under
 **Ansicht**. Guest trees remain
 temporary browser data and do not acquire account history.
 
+Guest imports retain their included revisions in compact chunks in browser
+storage. Repeated snapshots and media are shared within each chunk. Expanded
+records from older installations remain readable. Guest activity and periodic
+expiry checks use a separate small metadata record, so clicking or typing does
+not clone or rewrite the tree and all of its history. Deletion and inactivity
+expiry remove both records; damaged history is reported instead of being silently
+replaced by a new baseline.
+
 ## Storage and migration
 
 Apply [0003_tree_history.sql](../packages/db/src/migrations/0003_tree_history.sql)
@@ -81,6 +89,34 @@ a concurrent edit invalidates the preview rather than being overwritten. Retry
 with the same `requestId` after an uncertain response; reuse with different action
 parameters is rejected. The web view fetches the saved document and asks the
 backend to calculate its layout after applying the history action.
+
+## Portable export and import
+
+GedFlow JSON exports with **Save version history** use portable history archive
+version 2. Shared string and object dictionaries store repeated media and records
+once instead of repeating entire snapshots in the download. Every before/after
+snapshot and revision metadata is retained. This avoids browser string limits for
+large histories and reduces the request size when importing them again.
+
+The importer accepts both the original version 1 archives and version 2. Older
+applications need an update to import version 2. No database migration is needed:
+this transport format is separate from the stored content-addressed history.
+`tree.historyExport` accepts `compact: true`; callers that omit it still receive
+version 1. Import validates dictionary references, nesting and expanded resource
+budgets before canonical validation and storage. Owner checks apply to both paths.
+There is no fixed revision-count ceiling: an imported archive can be exported
+again with its destination baseline and subsequent edits. Both legacy and compact
+archives use the same logical resource budgets (including nesting, document size
+and total expanded work). Large imports write bounded batches inside one
+transaction; a failure in any batch rolls back every imported revision.
+
+During local development, restart the API after changing workspace packages if
+Bun reports that imported files are outside the project directory and will not be
+watched. Reloading the browser alone does not update that running API. A 400 error
+rejecting the `compact` key means the server still uses the older export schema.
+
+When research is excluded, snapshot documents are filtered and their dictionaries
+rebuilt so omitted research cannot remain in unused dictionary entries.
 
 ## API and MCP
 

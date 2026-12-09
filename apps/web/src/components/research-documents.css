@@ -1,0 +1,16 @@
+.research-document-search { display: grid; gap: 8px; max-width: 460px; }
+.research-document-list { list-style: none; padding: 0; margin: 20px 0; }
+.research-document-list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; padding: 24px 0; border-top: 1px solid var(--research-line, #3d4940); }
+.research-document-list > li > svg { color: var(--research-paper, #d4b68b); flex-shrink: 0; }
+.research-document-info { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.research-document-info h3 { margin: 0 0 6px; font-size: 1rem; }
+.research-document-info > span { color: var(--research-muted, #b7beb7); font-size: .75rem; }
+.research-document-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.research-document-actions a { text-decoration: none; }
+.research-document-list .research-removal { flex-basis: 100%; }
+.research-documents-empty { padding: 56px 20px; text-align: center; color: var(--research-muted, #b7beb7); }
+.research-documents-empty > svg { color: var(--research-paper, #d4b68b); }
+.research-documents-empty h3 { color: var(--research-text, #f2f4f0); }
+.research-documents-empty p { max-width: 56ch; margin-inline: auto; line-height: 1.7; }
+.research-documents :is(button, a, input):focus-visible { outline: 2px solid var(--research-accent, #b7d48e); outline-offset: 3px; }
+@media (max-width: 700px) { .research-document-actions { flex-basis: 100%; } .research-document-actions .control-button { min-height: 44px; } }
