@@ -118,7 +118,7 @@ function placePopup(points: ResearchPlace[], people: Map<string, Data[number]>, 
   return popup;
 }
 
-export function ResearchMap({ data, research, onPersonSelect, onPlaceCoordinates, points: suppliedPoints, showPlaceList = false }: ResearchViewProps & { points?: ResearchPlace[]; showPlaceList?: boolean }) {
+export function ResearchMap({ data, research, onPersonSelect, onPlaceCoordinates, points: suppliedPoints, showPlaceList = false, onFullscreenContainerChange }: ResearchViewProps & { points?: ResearchPlace[]; showPlaceList?: boolean; onFullscreenContainerChange?: (container: HTMLDivElement | null) => void }) {
   const [consent, setConsent] = useState(readMapConsentCookie);
   const [consentOpen, setConsentOpen] = useState(() => readMapConsentCookie() === 'unset');
   const [mapTheme, setMapTheme] = useState(readMapTheme);
@@ -196,10 +196,20 @@ export function ResearchMap({ data, research, onPersonSelect, onPlaceCoordinates
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', handleKey); previousFocus?.focus({ preventScroll: true }); };
   }, [expanded]);
   useEffect(() => {
-    const changed = () => setFullscreen(document.fullscreenElement === frameRef.current);
+    let wasFullscreen = false;
+    const changed = () => {
+      const active = document.fullscreenElement === frameRef.current;
+      if (wasFullscreen && !active) frameRef.current?.querySelector<HTMLElement>('.research-fullscreen-button')?.focus({ preventScroll: true });
+      wasFullscreen = active;
+      setFullscreen(active);
+    };
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
+  useEffect(() => {
+    onFullscreenContainerChange?.(fullscreen || expanded ? frameRef.current : null);
+    return () => onFullscreenContainerChange?.(null);
+  }, [fullscreen, expanded, onFullscreenContainerChange]);
   useEffect(() => () => searchAbortRef.current?.abort(), []);
 
   useEffect(() => {

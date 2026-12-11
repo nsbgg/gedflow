@@ -47,3 +47,17 @@
   .research-page .research-timeline-control-heading > .research-timeline-entry-count { font-size: .68rem; gap: 4px; }
   .research-page .research-timeline-empty { padding-block: 48px; }
 }
+.research-page .research-map-frame:has(> .research-timeline-controls) .leaflet-bottom {
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+}
+.research-page .research-map-frame:has(> .research-timeline-controls) .research-map-legend {
+  bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 700px) {
+  .research-page .research-map-frame:has(> .research-timeline-controls) .leaflet-bottom {
+    bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+  }
+  .research-page .research-map-frame:has(> .research-timeline-controls) .research-map-legend {
+    bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  }
+}
