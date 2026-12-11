@@ -718,7 +718,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     source => {
       if (!editorMountedRef.current || activeAccountScopeRef.current.treeId !== source.treeId || activeAccountScopeRef.current.userId !== source.userId) return;
       setAccountTreeReadOnly(true); setSelectedPersonId(null); displayEmptyTree(); showToast('warning', 'Your session or access to this tree ended. Sign in again to continue.');
-    });
+    }, !loading);
   editAllowedRef.current = collaboration.canEditSelected;
   const selectedEditStatus = collaboration.presence.find(item => item.personId === selectedPersonId && item.userId !== session.data?.user.id);
   const readOnlyDraftKey = collaboration.canEditSelected ? '' : JSON.stringify(data.find(person => person.id === selectedPersonId));
