@@ -12,7 +12,12 @@ export function attachCollaborationStream(app: Express) {
     res.set('Cache-Control', 'no-store');
     const treeId = z.string().uuid().safeParse(req.params.treeId);
     const connectionId = z.string().uuid().safeParse(req.query.connection);
-    if (req.headers.origin !== process.env.CORS_ORIGIN || !treeId.success || !connectionId.success) { res.sendStatus(403); return; }
+    // Same-origin EventSource GETs can omit Origin; Fetch Metadata still proves
+    // the browser requested its own origin. Explicit foreign origins stay denied.
+    const allowedOrigin = req.headers.origin
+      ? req.headers.origin === process.env.CORS_ORIGIN
+      : req.headers['sec-fetch-site'] === 'same-origin';
+    if (!allowedOrigin || !treeId.success || !connectionId.success) { res.sendStatus(403); return; }
     try { consumeRequestBudget('stream:' + (req.ip || req.socket.remoteAddress), 30); }
     catch { res.sendStatus(429); return; }
     const treeKey = treeId.data, clientId = connectionId.data;

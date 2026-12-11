@@ -143,8 +143,8 @@ test('editors collaborate with revision conflicts and attribution; downgrades an
 
 test('stored shared layouts cannot bypass viewer permissions or account exports', async () => {
   const key = { sessionId: crypto.randomUUID(), treeKey: `account:${treeId}`, dataSignature: 'test', settingsSignature: 'test', engineVersion: 'test' };
-  await db.insert(layoutSnapshot).values({ ...key, id: crypto.randomUUID(), userId: 'editor',
-    layout: { privateName: 'Living private layout' }, lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 60_000) });
+  await db.insert(layoutSnapshot).values({ ...key, id: crypto.randomUUID(), treeId, userId: 'editor',
+    layout: { privateName: 'Living private layout' }, lastActivityAt: new Date(), expiresAt: null });
   expect(await editor.layoutCache.load(key)).toBeNull();
   expect(await editor.layoutCache.save({ ...key, layout: {} })).toEqual({ saved: false });
   const archive = await exportAccountData('editor');

@@ -107,6 +107,18 @@ export function getLayoutCacheDataInput(data: unknown, settings?: unknown) {
 }
 
 export async function loadCachedLayout(key: Awaited<ReturnType<typeof createLayoutCacheKey>>): Promise<LayoutTreeDto | null> {
+  // Account layouts are shared across devices. Always re-check tree access and
+  // obtain the authoritative server snapshot, including after access revocation.
+  if (key.treeKey.startsWith('account:')) {
+    try {
+      const response = await fetch(`${serverUrl}/trpc/layoutCache.load?input=${encodeURIComponent(JSON.stringify(key))}`, { credentials: 'include' });
+      if (!response.ok) throw new Error(`Layout load failed (HTTP ${response.status})`);
+      return trpcData<LayoutTreeDto | null>(await response.json());
+    } catch (error) {
+      console.warn('Saved account layout is unavailable', error);
+      return null;
+    }
+  }
   const cacheKey = getLocalCacheKey(key);
   const memoryEntry = memoryLayouts.get(cacheKey);
   if (memoryEntry && Date.now() - memoryEntry.lastActivity < CACHE_TTL_MS) {
@@ -123,36 +135,21 @@ export async function loadCachedLayout(key: Awaited<ReturnType<typeof createLayo
   } catch (storageError) {
     console.warn("Local layout cache is unavailable", storageError);
   }
-  if (!key.treeKey.startsWith("account:")) return null;
-  try {
-    const response = await fetch(`${serverUrl}/trpc/layoutCache.load?input=${encodeURIComponent(JSON.stringify(key))}`, { credentials: "include" });
-    if (!response.ok) throw new Error(`Layout cache load failed (HTTP ${response.status})`);
-    const layout = trpcData<LayoutTreeDto | null>(await response.json());
-    if (layout) {
-      memoryLayouts.set(cacheKey, { layout, lastActivity: Date.now() });
-      try { await writeLocalLayout(key, layout); }
-      catch (storageError) { console.warn("Local layout cache is unavailable", storageError); }
-    }
-    return layout;
-  } catch (cacheError) {
-    console.warn("Backend layout cache is unavailable", cacheError);
-    return null;
-  }
+  return null;
 }
 
 export async function saveCachedLayout(key: Awaited<ReturnType<typeof createLayoutCacheKey>>, layout: LayoutTreeDto, options: { backend?: boolean } = {}) {
-  memoryLayouts.set(getLocalCacheKey(key), { layout, lastActivity: Date.now() });
-  try { await writeLocalLayout(key, layout); }
-  catch (storageError) { console.warn("Local layout cache is unavailable", storageError); }
-  if (options.backend === false || !key.treeKey.startsWith("account:")) return;
-  try {
-    const response = await fetch(`${serverUrl}/trpc/layoutCache.save`, {
-      method: "POST", credentials: "include", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...key, layout }),
-    });
-    if (!response.ok) throw new Error(`Layout cache save failed (HTTP ${response.status})`);
-    trpcData<{ saved: boolean }>(await response.json());
-  } catch (cacheError) {
-    console.warn("Backend layout cache is unavailable; keeping the local session cache", cacheError);
+  if (!key.treeKey.startsWith('account:')) {
+    memoryLayouts.set(getLocalCacheKey(key), { layout, lastActivity: Date.now() });
+    try { await writeLocalLayout(key, layout); }
+    catch (storageError) { console.warn('Local layout cache is unavailable', storageError); }
+    return;
   }
+  if (options.backend === false) return;
+  const response = await fetch(`${serverUrl}/trpc/layoutCache.save`, {
+    method: "POST", credentials: "include", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...key, layout }),
+  });
+  if (!response.ok) throw new Error(`Layout cache save failed (HTTP ${response.status})`);
+  if (!trpcData<{ saved: boolean }>(await response.json()).saved) throw new Error('Account layout could not be saved');
 }

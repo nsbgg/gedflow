@@ -9,7 +9,6 @@ process.env.BETTER_AUTH_URL = 'http://localhost:3000'; process.env.CORS_ORIGIN =
 const { db } = await import('@gedflow/db');
 const { user } = await import('@gedflow/db/schema/auth');
 const { appRouter } = await import('@gedflow/api/routers/index');
-const { layoutSnapshot } = await import('@gedflow/db/schema/genealogy');
 const client = (db as any).$client;
 const caller = (id: string) => appRouter.createCaller({ auth: null, session: { user: { id } }, headers: new Headers() } as any);
 const owner = caller('owner'), editor = caller('editor');
@@ -36,15 +35,16 @@ test('demo endpoints are absent and anonymous cache writes never persist', async
   expect((await client.execute('SELECT id FROM layout_snapshot')).rows).toHaveLength(0);
 });
 
-test('cache globally removes expired abandoned sessions and bounds account/session churn', async () => {
+test('account positioning survives tree and session churn while snapshot payloads remain bounded', async () => {
   const key = { sessionId: crypto.randomUUID(), treeKey: 'guest:expired', dataSignature: 'x', settingsSignature: 'x', engineVersion: 'x' };
-  await db.insert(layoutSnapshot).values({ ...key, id: crypto.randomUUID(), userId: null, layout: {}, lastActivityAt: new Date(0), expiresAt: new Date(0) });
+  let firstTreeId = '';
   for (let i = 0; i < 22; i++) {
     const tree = await owner.tree.create({ title: 'Cache test ' + i, data });
+    if (i === 0) firstTreeId = tree.id;
     expect(await owner.layoutCache.save({ ...key, sessionId: crypto.randomUUID(), treeKey: 'account:' + tree.id, layout: { nodes: [] } })).toEqual({ saved: true });
   }
-  expect((await client.execute('SELECT id FROM layout_snapshot WHERE user_id IS NULL')).rows).toHaveLength(0);
-  expect((await client.execute('SELECT id FROM layout_snapshot WHERE user_id IS NOT NULL')).rows).toHaveLength(20);
+  expect((await client.execute('SELECT id FROM layout_snapshot WHERE user_id IS NOT NULL')).rows).toHaveLength(22);
+  expect(await owner.layoutCache.load({ ...key, sessionId: crypto.randomUUID(), treeKey: 'account:' + firstTreeId })).toEqual({ nodes: [] });
   const ownedKey = { ...key, treeKey: 'account:' + treeId };
   for (let i = 0; i < 3; i++) await owner.layoutCache.save({ ...ownedKey, sessionId: crypto.randomUUID(), layout: { marker: i } });
   const rows = await client.execute({ sql: 'SELECT id FROM layout_snapshot WHERE tree_key=?', args: [ownedKey.treeKey] });

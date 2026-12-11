@@ -132,16 +132,18 @@ export const importSession = sqliteTable("genealogy_import_session", {
 
 export const layoutSnapshot = sqliteTable("layout_snapshot", {
   id: text("id").primaryKey(),
+  treeId: text('tree_id').notNull().references(() => genealogyTree.id, { onDelete: 'cascade' }),
   sessionId: text("session_id").notNull(),
-  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
   treeKey: text("tree_key").notNull(),
   dataSignature: text("data_signature").notNull(),
   settingsSignature: text("settings_signature").notNull(),
   engineVersion: text("engine_version").notNull(),
   layout: text("layout", { mode: "json" }).$type<unknown>().notNull(),
   lastActivityAt: integer("last_activity_at", { mode: "timestamp_ms" }).notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-}, (table) => [uniqueIndex("layout_snapshot_session_tree_idx").on(table.sessionId, table.treeKey), index("layout_snapshot_expiry_idx").on(table.expiresAt)]);
+  // Kept nullable for existing tooling; account positioning has no expiry.
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+}, (table) => [uniqueIndex("layout_snapshot_tree_view_engine_idx").on(table.treeId, table.settingsSignature, table.engineVersion)]);
 
 export const layoutPosition = sqliteTable("layout_position", {
   snapshotId: text("snapshot_id").notNull().references(() => layoutSnapshot.id, { onDelete: "cascade" }),

@@ -1,11 +1,12 @@
 import { db } from "@gedflow/db";
-import { genealogyTree, layoutPosition, layoutSnapshot } from "@gedflow/db/schema/genealogy";
-import { and, eq, gt, isNull, lte, count, asc } from "drizzle-orm";
+import { layoutPosition, layoutSnapshot } from "@gedflow/db/schema/genealogy";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { TRPCError } from '@trpc/server';
 import { consumeRequestBudget } from "../services/request-limit";
+import { treeAccess } from '../services/tree-access';
 import { publicProcedure, router } from "../index";
 
-const ttlMs = 30 * 60 * 1000;
 const keySchema = z.object({
   sessionId: z.string().uuid(),
   treeKey: z.string().min(1).max(200),
@@ -21,72 +22,70 @@ const cacheInput = keySchema.extend({
   }
 });
 
-async function validateTreeAccess(treeKey: string, userId?: string) {
-  if (!treeKey.startsWith("account:")) return false;
-  if (!userId) return false;
-  const id = treeKey.slice("account:".length);
-  const [owned] = await db.select({ id: genealogyTree.id }).from(genealogyTree)
-    .where(and(eq(genealogyTree.id, id), eq(genealogyTree.ownerUserId, userId))).limit(1);
-  return Boolean(owned);
+type Connection = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function accessibleTreeId(treeKey: string, userId: string, connection: Connection) {
+  try {
+    // A snapshot can include living people and private metadata. Viewers must
+    // compute their own filtered view and never receive the full saved layout.
+    const { tree } = await treeAccess(userId, treeKey.slice('account:'.length), 'write', connection);
+    return tree.ownerUserId && !tree.isTemporary ? tree.id : null;
+  } catch (error) {
+    if (error instanceof TRPCError && error.code === 'NOT_FOUND') return null;
+    throw error;
+  }
 }
 
-export async function pruneExpiredLayoutSnapshots(now = new Date()) {
-  await db.delete(layoutSnapshot).where(lte(layoutSnapshot.expiresAt, now));
+export async function pruneExpiredLayoutSnapshots(_now = new Date()) {
+  // Retained for older maintenance callers. Account layouts now live with the
+  // tree and are removed by its FK cascade, never by a session deadline.
 }
 
 export const layoutCacheRouter = router({
   load: publicProcedure.input(keySchema).query(async ({ ctx, input }) => {
     const userId = ctx.session?.user.id;
-    if (!(await validateTreeAccess(input.treeKey, userId))) return null;
-    if (userId) consumeRequestBudget(`cache:${userId}`, 30);
-    const now = new Date();
-    await db.delete(layoutSnapshot).where(lte(layoutSnapshot.expiresAt, now));
-    const [snapshot] = await db.select().from(layoutSnapshot).where(and(
-      eq(layoutSnapshot.sessionId, input.sessionId), eq(layoutSnapshot.treeKey, input.treeKey),
-      eq(layoutSnapshot.dataSignature, input.dataSignature), eq(layoutSnapshot.settingsSignature, input.settingsSignature),
-      eq(layoutSnapshot.engineVersion, input.engineVersion), gt(layoutSnapshot.expiresAt, now),
-      userId ? eq(layoutSnapshot.userId, userId) : isNull(layoutSnapshot.userId),
-    )).limit(1);
-    if (!snapshot) return null;
-    await db.update(layoutSnapshot).set({ lastActivityAt: now, expiresAt: new Date(now.getTime() + ttlMs) })
-      .where(eq(layoutSnapshot.id, snapshot.id));
-    return snapshot.layout;
+    if (!userId || !input.treeKey.startsWith('account:')) return null;
+    consumeRequestBudget(`cache:${userId}`, 30);
+    return db.transaction(async tx => {
+      const treeId = await accessibleTreeId(input.treeKey, userId, tx);
+      if (!treeId) return null;
+      const [snapshot] = await tx.select({ layout: layoutSnapshot.layout }).from(layoutSnapshot).where(and(
+        eq(layoutSnapshot.treeId, treeId), eq(layoutSnapshot.dataSignature, input.dataSignature),
+        eq(layoutSnapshot.settingsSignature, input.settingsSignature), eq(layoutSnapshot.engineVersion, input.engineVersion),
+      )).limit(1);
+      return snapshot?.layout ?? null;
+    });
   }),
 
   save: publicProcedure.input(cacheInput).mutation(async ({ ctx, input }) => {
     const userId = ctx.session?.user.id;
-    if (!(await validateTreeAccess(input.treeKey, userId))) return { saved: false };
-    if (userId) consumeRequestBudget(`cache:${userId}`, 30);
+    if (!userId || !input.treeKey.startsWith('account:')) return { saved: false };
+    consumeRequestBudget(`cache:${userId}`, 30);
     const now = new Date();
-    await db.delete(layoutSnapshot).where(lte(layoutSnapshot.expiresAt, now));
-    const [existing] = await db.select({ id: layoutSnapshot.id }).from(layoutSnapshot).where(and(
-      eq(layoutSnapshot.treeKey, input.treeKey),
-      userId ? eq(layoutSnapshot.userId, userId) : isNull(layoutSnapshot.userId),
-    )).limit(1);
-    const id = existing?.id ?? crypto.randomUUID();
     const saved = await db.transaction(async (tx) => {
-      if (!existing) {
-        const owned = await tx.select({ id: layoutSnapshot.id }).from(layoutSnapshot)
-          .where(eq(layoutSnapshot.userId, userId!)).orderBy(asc(layoutSnapshot.lastActivityAt));
-        for (const row of owned.slice(0, Math.max(0, owned.length - 19))) await tx.delete(layoutSnapshot).where(eq(layoutSnapshot.id, row.id));
-        const [total] = await tx.select({ value: count() }).from(layoutSnapshot);
-        if ((total?.value ?? 0) >= 1000) return false;
+      const treeId = await accessibleTreeId(input.treeKey, userId, tx);
+      if (!treeId) return false;
+      const [existing] = await tx.select({ id: layoutSnapshot.id, bytes: sql<number>`length(cast(${layoutSnapshot.layout} as blob))` }).from(layoutSnapshot).where(and(
+        eq(layoutSnapshot.treeId, treeId), eq(layoutSnapshot.settingsSignature, input.settingsSignature),
+        eq(layoutSnapshot.engineVersion, input.engineVersion),
+      )).limit(1);
+      const [usage] = await tx.select({ views: count(), bytes: sql<number>`coalesce(sum(length(cast(${layoutSnapshot.layout} as blob))),0)` })
+        .from(layoutSnapshot).where(eq(layoutSnapshot.treeId, treeId));
+      if (!existing && (usage?.views ?? 0) >= 64) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This tree already has 64 saved layout views. Existing positioning remains available.' });
       }
-      if (existing) {
-        await tx.update(layoutSnapshot).set({
-          sessionId: input.sessionId, dataSignature: input.dataSignature, settingsSignature: input.settingsSignature,
-          engineVersion: input.engineVersion, layout: input.layout,
-          lastActivityAt: now, expiresAt: new Date(now.getTime() + ttlMs),
-        }).where(eq(layoutSnapshot.id, id));
-        await tx.delete(layoutPosition).where(eq(layoutPosition.snapshotId, id));
-      } else {
-        await tx.insert(layoutSnapshot).values({
-          id, userId: userId ?? null, treeKey: input.treeKey,
-          sessionId: input.sessionId, dataSignature: input.dataSignature, settingsSignature: input.settingsSignature,
-          engineVersion: input.engineVersion, layout: input.layout,
-          lastActivityAt: now, expiresAt: new Date(now.getTime() + ttlMs),
-        });
+      const projectedBytes = (usage?.bytes ?? 0) - (existing?.bytes ?? 0) + Buffer.byteLength(JSON.stringify(input.layout), 'utf8');
+      // Preserve migrated snapshots even if their combined size already exceeds
+      // the new budget, while permitting equal-size or smaller replacements.
+      if (projectedBytes > 64_000_000 && (!existing || projectedBytes > (usage?.bytes ?? 0))) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This tree has reached its 64 MB saved layout limit. Existing positioning remains available.' });
       }
+      const values = { treeId, userId, treeKey: input.treeKey, sessionId: input.sessionId,
+        dataSignature: input.dataSignature, settingsSignature: input.settingsSignature,
+        engineVersion: input.engineVersion, layout: input.layout, lastActivityAt: now, expiresAt: null };
+      const [snapshot] = await tx.insert(layoutSnapshot).values({ id: crypto.randomUUID(), ...values })
+        .onConflictDoUpdate({ target: [layoutSnapshot.treeId, layoutSnapshot.settingsSignature, layoutSnapshot.engineVersion], set: values }).returning({ id: layoutSnapshot.id });
+      const id = snapshot!.id;
+      await tx.delete(layoutPosition).where(eq(layoutPosition.snapshotId, id));
       const nodes = Array.isArray(input.layout.nodes) ? input.layout.nodes : [];
       const seen = new Set<string>();
       const positions = nodes.slice(0, 10000).flatMap((node) => {

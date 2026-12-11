@@ -62,6 +62,31 @@ beforeAll(async () => {
 });
 afterAll(async () => { aborts.forEach(abort => abort.abort()); await new Promise<void>(resolve => server.close(() => resolve())); (db as any).$client.close(); });
 
+test('same-origin browser streams without Origin can reserve a person', async () => {
+  const id = crypto.randomUUID(), abort = new AbortController(); aborts.push(abort);
+  try {
+    const response = await fetch(`${base}/collaboration/${treeId}?connection=${id}`, {
+      headers: { Cookie: owner.cookie, 'Sec-Fetch-Site': 'same-origin' }, signal: abort.signal,
+    });
+    expect(response.status).toBe(200);
+    await response.body!.getReader().read();
+    expect(await owner.caller.collaboration.select({ treeId, connectionId: id, personId: 'deceased' })).toEqual({ selected: 'deceased' });
+  } finally { abort.abort(); }
+});
+
+test('foreign origins, missing provenance, invalid identifiers and unauthenticated streams stay denied', async () => {
+  const deniedHeaders: Record<string, string>[] = [{ Origin: 'https://foreign.example', 'Sec-Fetch-Site': 'same-origin' },
+    { 'Sec-Fetch-Site': 'cross-site' }, {}];
+  for (const extra of deniedHeaders) {
+    const response = await fetch(`${base}/collaboration/${treeId}?connection=${crypto.randomUUID()}`, { headers: { Cookie: owner.cookie, ...extra } });
+    expect(response.status).toBe(403);
+  }
+  const anonymous = await fetch(`${base}/collaboration/${treeId}?connection=${crypto.randomUUID()}`, { headers: { 'Sec-Fetch-Site': 'same-origin' } });
+  expect(anonymous.status).toBe(403);
+  const invalid = await fetch(`${base}/collaboration/not-a-uuid?connection=${crypto.randomUUID()}`, { headers: { Cookie: owner.cookie, 'Sec-Fetch-Site': 'same-origin' } });
+  expect(invalid.status).toBe(403);
+});
+
 test('authenticated live sessions receive revisions and private presence is filtered; revocation disconnects', async () => {
   const denied = await fetch(`${base}/collaboration/${treeId}?connection=${crypto.randomUUID()}`, { headers: { Origin: process.env.CORS_ORIGIN! } });
   expect(denied.status).toBe(403);

@@ -46,8 +46,9 @@ download their own copies. Choose Viewer unless full access is intended.
 - Each subsequent tree/history/edit request checks the current membership. Changes
   take effect on the next server request. Previously downloaded or already visible
   data cannot be recalled. Connected editors receive the new redacted view automatically.
-- Stored layout caches remain intact. Account layout-cache access remains restricted
-  to the tree owner. Account archives contain layouts for currently owned trees only.
+- Stored layouts remain attached to the tree. Owners and current editors can reuse
+  and replace its geometry; viewers cannot load private layout snapshots. Account
+  archives contain layouts for currently owned trees only.
 
 ## Changes and conflicts
 
@@ -87,12 +88,31 @@ separate results. The first calculation can retain the previous family layout fo
 incremental positioning. Subsequent consumers use its shared result even if their
 previous local layout differs. Guest edits retain their existing behavior.
 
+Account trees also retain their latest compatible layout per view in the database without
+an inactivity timeout or session/device binding. Opening the same tree with the
+same data, view settings and layout-engine version uses those saved positions
+directly, without an automatic recalculation. Force layout refresh explicitly
+calculates and saves a replacement. A changed input or view still requires a
+compatible result. Switching roots, modes or generation depths keeps the other
+saved view variants intact. Browser-local layouts never bypass current account access.
+Deleting the tree cascades to its layout snapshot and positions. Guest layouts
+remain local and expire after 30 minutes of inactivity.
+To bound persistent storage, each tree accepts up to 64 saved views and 64 MB of
+layout data (5 MB per submitted snapshot). Reaching a limit rejects additional
+storage with a visible save warning; it never evicts existing positioning.
+
 ## Deployment and tests
 
 Apply additive migration **0009_sleepy_johnny_blaze.sql** before starting the API.
 Existing trees remain private; migration does not create invitations or grant access.
 Account deletion still removes owned trees and their memberships/invitations through
 foreign-key cascades, while trees owned by other people remain intact.
+
+For durable positioning, apply **0011_permanent_tree_layout.sql** before running
+the updated API (`bun run db:migrate`). It preserves the newest existing owner
+snapshot per surviving account tree, view and engine, including expired session
+snapshots still present in the database, and their normalized positions. Orphan
+and guest-session rows are not converted into permanent account data.
 
 Live presence and layout sharing currently run in **one API process**. Deploy one
 API instance; multiple instances need a shared presence/locking coordinator before

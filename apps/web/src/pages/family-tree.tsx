@@ -871,10 +871,11 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       setAccountTreeId(created.id);
       setActiveTreeStorage("account");
       window.localStorage.setItem("gedflow-active-tree-id", created.id);
+      const layoutSaved = await persistVisibleAccountLayout(created.id, data, mainId);
       await deleteGuestTree();
       setGuestDataSaved(false);
       setAccountMessage("Guest tree saved to your account.");
-      showToast("success", "Guest tree saved to your account");
+      showToast(layoutSaved ? 'success' : 'warning', layoutSaved ? 'Guest tree saved to your account' : 'Guest tree saved, but its positioning could not be saved permanently.');
     } catch (migrationError: unknown) {
       console.error("Guest tree migration failed", migrationError);
       setAccountMessage("Your guest tree could not be saved yet. Please try again.");
@@ -890,6 +891,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       if (accountTreeId && !createNewAccountTree) {
         const result = await updateAccountTree(accountTreeId, nextData, undefined, operation === "update_person" || operation === "create_person" || operation === "delete_person" ? operation : "update_tree", types, researchData);
         if (!result.updated) throw new Error("The account tree could not be updated");
+        await persistVisibleAccountLayout(accountTreeId, nextData, nextMainId);
         setHistoryVersion(version => version + 1);
         return { storage: "account", treeId: accountTreeId };
       } else {
@@ -897,6 +899,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         setAccountTreeId(created.id);
         setActiveTreeStorage("account");
         window.localStorage.setItem("gedflow-active-tree-id", created.id);
+        await persistVisibleAccountLayout(created.id, nextData, nextMainId);
         setHistoryVersion(version => version + 1);
         return { storage: "account", treeId: created.id };
       }
@@ -1285,6 +1288,26 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     };
   }
 
+  async function persistVisibleAccountLayout(treeId: string, nextData: Data, root: string): Promise<boolean> {
+    const chart = chartRef.current;
+    const tree = chart?.store.getTree();
+    if (!chart || !tree?.graph_links || tree.main_id !== root || getTopologySignature(tree.data_stash) !== getTopologySignature(nextData)) return false;
+    const snapshot = serializeLayoutTree(tree, tree.graph_links, nextData);
+    if (!isCompatibleLayoutTree(snapshot, nextData)) return false;
+    const state = chart.store.state;
+    const options = currentLayoutSettings(root, state.layout_mode || layoutMode, state.show_all_people ?? showAllPeople,
+      state.ancestry_depth ?? ancestryDepth, state.progeny_depth ?? progenyDepth);
+    try {
+      const key = await createLayoutCacheKey(`account:${treeId}`, nextData, options);
+      await saveCachedLayout(key, snapshot);
+      return true;
+    } catch (error) {
+      console.warn('Could not save visible account positioning', error);
+      showToast('warning', 'Die Positionen sind sichtbar, konnten aber nicht dauerhaft gespeichert werden.');
+      return false;
+    }
+  }
+
   function applyDataWithoutRelayout(nextData: Data): boolean {
     const chart = chartRef.current;
     const tree = chart?.store.getTree();
@@ -1316,8 +1339,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     redrawBefore?: Data,
     deferRender = false,
     onImportChoiceRequired?: (choice: ImportChoiceResponse) => void,
+    cacheResult = true,
   ): Promise<Data | null> {
-    const request = performLayoutRequest(nextData, nextMainId, nextMode, nextShowAll, nextAncestry, nextProgeny, position, gedcomFile, redrawBefore, deferRender, onImportChoiceRequired);
+    const request = performLayoutRequest(nextData, nextMainId, nextMode, nextShowAll, nextAncestry, nextProgeny, position, gedcomFile, redrawBefore, deferRender, onImportChoiceRequired, cacheResult);
     latestLayoutRequestRef.current = request;
     return request;
   }
@@ -1334,6 +1358,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     redrawBefore?: Data,
     deferRender = false,
     onImportChoiceRequired?: (choice: ImportChoiceResponse) => void,
+    cacheResult = true,
   ): Promise<Data | null> {
     const chart = chartRef.current;
     if (!chart || (nextData.length === 0 && !gedcomFile)) return null;
@@ -1414,11 +1439,14 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const treeKey = activeTreeStorage === "account" && accountTreeId ? `account:${accountTreeId}` : "guest:current";
     const layoutCacheData = nextData.length ? nextData : result.data;
     const layoutCacheOptions = safeMainId === options.main_id ? options : { ...options, main_id: safeMainId };
-    void Promise.all([
+    if (cacheResult) void Promise.all([
       createLayoutCacheKey(treeKey, layoutCacheData, layoutCacheOptions).then((key) => saveCachedLayout(key, result.tree, { backend: false })),
       createLayoutCacheKey(treeKey, result.data, layoutCacheOptions).then((key) => saveCachedLayout(key, result.tree)),
     ])
-      .catch((cacheError) => console.warn("Could not save session layout cache", cacheError));
+      .catch((cacheError) => {
+        console.warn("Could not save layout", cacheError);
+        if (treeKey.startsWith('account:')) showToast('warning', 'Die Positionen sind sichtbar, konnten aber nicht dauerhaft gespeichert werden.');
+      });
     return result.data;
   }
 
@@ -1525,7 +1553,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         try { cached = await loadCachedLayout(cacheKey); }
         catch (cacheError) { console.warn("Session layout cache unavailable; calculating normally", cacheError); }
         let hasCachedLayout = false;
-        if (cached && cached.nodes.length && cached.nodes.some((node) => node.personId === initialMainId)) {
+        if (isCompatibleLayoutTree(cached, data) && cached.nodes.length && cached.nodes.some((node) => node.personId === initialMainId)) {
           const cachedTree = hydrateLayoutTree(cached, data);
           chart.updateData(data).updateMainId(initialMainId).applyComputedTree(cachedTree, { initial: true, tree_position: showAllPeople ? "fit" : "main_to_middle" });
           renderedTopologySignatureRef.current=getTopologySignature(data);
@@ -1534,6 +1562,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           hasCachedLayout = true;
           cachedGraphShown = true;
           finishGraphUpdate();
+          // A persisted account layout remains authoritative until the tree or
+          // view changes, or the user explicitly requests a force refresh.
+          if (treeKey.startsWith('account:')) return;
         }
         const laidOut = await requestAndRenderLayout(data, initialMainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth,
           hasCachedLayout ? "inherit" : showAllPeople ? "fit" : "main_to_middle", importFile, undefined, hasCachedLayout);
@@ -1639,7 +1670,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         catch (cacheError) { console.warn("Session layout cache unavailable; calculating normally", cacheError); }
         if (switchSequence !== settingsSwitchSequenceRef.current) return;
 
-        if (cached && cached.nodes.some((node) => node.personId === mainId)) {
+        if (isCompatibleLayoutTree(cached, nextData) && cached.nodes.some((node) => node.personId === mainId)) {
           chart.updateData(nextData).updateMainId(mainId).applyComputedTree(hydrateLayoutTree(cached, nextData), {
             initial: false,
             transition_time: 0,
@@ -1890,9 +1921,11 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         prepared = lastLayoutResponseRef.current;
         if (!laidOut || !prepared) throw new Error("The family graph is still updating. Please try again.");
       }
+      let savedAccountTreeId: string | undefined;
       if (session.data?.user && activeTreeStorage !== "guest" && !accountTreeId) {
         // Preserve a baseline so deleting from an unsaved sample is undoable too.
         const created = await createAccountTree(getManualTreeTitle(before, mainId), before, relationshipTypesRef.current, researchRef.current);
+        savedAccountTreeId = created.id;
         await updateAccountTree(created.id, removed.data, undefined, "delete_person");
         setAccountTreeId(created.id);
         setActiveTreeStorage("account");
@@ -1900,7 +1933,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         setHistoryVersion(version => version + 1);
       } else {
         if ((!session.data?.user || activeTreeStorage === "guest") && !guestDataSaved) await saveGuestTree(before, mainId);
-        await persistTree(removed.data, removed.mainId, undefined, false, "delete_person");
+        const persisted = await persistTree(removed.data, removed.mainId, undefined, false, "delete_person");
+        if (persisted.storage === 'account') savedAccountTreeId = persisted.treeId;
       }
       replaceResearch(pruneResearchPeople(researchRef.current, removed.data.map(person => person.id)));
       saved = true;
@@ -1926,7 +1960,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         renderedTopologySignatureRef.current = getTopologySignature(removed.data);
         renderedLayoutInputRef.current = stableSerializeLayoutInput(getLayoutCacheDataInput(removed.data, { show_all_people: true }));
       }
-      showToast("success", "Person deleted. You can undo this in version history.");
+      const positionSaved = !savedAccountTreeId || !removed.data.length || await persistVisibleAccountLayout(savedAccountTreeId, removed.data, removed.mainId);
+      showToast(positionSaved ? 'success' : 'warning', positionSaved ? 'Person deleted. You can undo this in version history.' : 'Person deleted, but the new positioning could not be saved permanently.');
     } catch (error) {
       console.error("Person could not be deleted", error);
       showToast("error", saved ? "The person was deleted, but the graph could not be displayed. Reload the page." : "The person could not be deleted. Your tree is unchanged.");
@@ -1966,6 +2001,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       await waitForGraphPaint();
       let choiceRequired = false;
       let laidOutData: Data | null;
+      let layoutSaveFailed = false;
       if (savedLayout) {
         const chart = chartRef.current;
         if (!chart) throw new Error("The family chart is not ready to restore the saved layout.");
@@ -1996,7 +2032,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               relationshipTypes: importedTypes,
               research: importedResearch,
             });
-          },
+          }, false,
         );
       }
       if (choiceRequired) {
@@ -2006,6 +2042,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         return;
       }
       if (!laidOutData) throw new Error("Layout request was superseded");
+      const importedLayout = savedLayout || lastLayoutResponseRef.current?.tree;
       layoutApplied = true;
       const resolvedMainId = savedLayout?.main_id || chartRef.current?.store.getMainId() || nextMainId;
       const savedTree = await persistTree(laidOutData, resolvedMainId, getImportedTreeTitle(fileName), Boolean(session.data?.user), 'update_tree', importedTypes, importedResearch);
@@ -2037,16 +2074,21 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         }
       }
       if (savedHistory && !historyRestoreFailed) setHistoryVersion(version => version + 1);
-      if (savedLayout) {
+      if (importedLayout) {
         const treeKey = savedTree.storage === "account" && savedTree.treeId ? `account:${savedTree.treeId}` : "guest:current";
-        void createLayoutCacheKey(treeKey, laidOutData, currentLayoutSettings(resolvedMainId, nextLayoutMode, showAllPeople, ancestryDepth, progenyDepth))
-          .then(key => saveCachedLayout(key, savedLayout, { backend: false }))
-          .catch(error => console.warn("The imported layout could not be cached", error));
+        try {
+          const key = await createLayoutCacheKey(treeKey, laidOutData, currentLayoutSettings(resolvedMainId, nextLayoutMode, showAllPeople, ancestryDepth, progenyDepth));
+          await saveCachedLayout(key, importedLayout);
+        } catch (error) {
+          layoutSaveFailed = savedTree.storage === 'account';
+          console.warn('The imported layout could not be saved', error);
+        }
       }
       finishGraphUpdate(true);
       await waitForGraphAnimation();
-      showToast(historyRestoreFailed ? "warning" : "success", historyRestoreFailed
+      showToast(historyRestoreFailed || layoutSaveFailed ? "warning" : "success", historyRestoreFailed
         ? `Imported ${laidOutData.length} people, but the included history could not be restored.`
+        : layoutSaveFailed ? `Imported ${laidOutData.length} people, but their positioning could not be saved permanently.`
         : `Imported ${laidOutData.length} people`);
     } catch (importError: unknown) {
       setLayoutMode(layoutMode);
@@ -2244,14 +2286,19 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       if (!laidOut || !prepared || !chartRef.current) throw new Error('The family graph is still updating. Please try again.');
       // Preserve a baseline for undo when adding to an unsaved guest sample.
       if ((!session.data?.user || activeTreeStorage === 'guest') && !guestDataSaved) await saveGuestTree(dataRef.current, mainId);
+      let savedAccountTreeId: string | undefined;
       if (session.data?.user && activeTreeStorage !== 'guest' && !accountTreeId) {
         const created = await createAccountTree(getManualTreeTitle(dataRef.current, mainId), dataRef.current, relationshipTypesRef.current, researchRef.current);
+        savedAccountTreeId = created.id;
         await updateAccountTree(created.id, merged, undefined, 'update_tree', definitions, combinedResearch);
         setAccountTreeId(created.id);
         setActiveTreeStorage('account');
         window.localStorage.setItem('gedflow-active-tree-id', created.id);
         setHistoryVersion(version => version + 1);
-      } else await persistTree(merged, root, undefined, false, 'update_tree', definitions, combinedResearch);
+      } else {
+        const persisted = await persistTree(merged, root, undefined, false, 'update_tree', definitions, combinedResearch);
+        if (persisted.storage === 'account') savedAccountTreeId = persisted.treeId;
+      }
       replaceRelationshipTypes(definitions);
       replaceResearch(combinedResearch);
       saved = true;
@@ -2271,7 +2318,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       renderedSettingsKeyRef.current = remoteSettingsKeyRef.current = `${mode}:true:30:30`;
       renderedTopologySignatureRef.current = getTopologySignature(merged);
       renderedLayoutInputRef.current = stableSerializeLayoutInput(getLayoutCacheDataInput(merged, { show_all_people: true }));
-      showToast('success', `Added ${addedCount} ${addedCount === 1 ? 'person' : 'people'} to this tree. Connect them in Relationships.`);
+      const positionSaved = !savedAccountTreeId || await persistVisibleAccountLayout(savedAccountTreeId, merged, root);
+      showToast(positionSaved ? 'success' : 'warning', positionSaved
+        ? `Added ${addedCount} ${addedCount === 1 ? 'person' : 'people'} to this tree. Connect them in Relationships.`
+        : `Added ${addedCount} people, but their positioning could not be saved permanently.`);
     } catch (error) {
       chartRef.current?.setLayoutMode(previousMode).setShowAllPeople(showAllPeople)
         .setAncestryDepth(ancestryDepth).setProgenyDepth(progenyDepth);

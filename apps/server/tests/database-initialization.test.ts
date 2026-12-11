@@ -1,11 +1,12 @@
 import { afterAll, expect, test } from 'bun:test';
 import { createClient } from '@libsql/client';
-import { mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initializeLocalDatabase } from '@gedflow/db/initialize';
 
 const directory = mkdtempSync(join(tmpdir(), 'gedflow-db-init-'));
+const migrationCount = (JSON.parse(readFileSync(new URL('../../../packages/db/src/migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: unknown[] }).entries.length;
 afterAll(() => {
   try { rmSync(directory, { recursive: true, force: true }); }
   catch (error) {
@@ -27,7 +28,7 @@ test('first start creates the schema and repeat starts preserve data', async () 
     for (const table of ['user', 'session', 'account', 'passkey', 'two_factor', 'genealogy_person', 'genealogy_tree', 'genealogy_tree_member', 'genealogy_tree_invitation', 'genealogy_tree_history', 'layout_snapshot', 'mcp_token', 'genealogy_research_note', 'genealogy_research_media']) {
       expect(names).toContain(table);
     }
-    expect((await client.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(11);
+    expect((await client.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(migrationCount);
     expect((await client.execute('PRAGMA table_info(two_factor)')).rows.map(row => row.name)).toContain('locked_until');
     await client.execute("INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES ('persisted', 'Test', 'test@example.test', 0, 0, 0)");
   } finally { client.close(); }
@@ -36,7 +37,7 @@ test('first start creates the schema and repeat starts preserve data', async () 
   try {
     expect(await initializeLocalDatabase(reopened, url)).toBe(false);
     expect((await reopened.execute('SELECT id FROM user')).rows[0]?.id).toBe('persisted');
-    expect((await reopened.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(11);
+    expect((await reopened.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(migrationCount);
   } finally { reopened.close(); }
 });
 

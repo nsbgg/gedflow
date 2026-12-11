@@ -3,7 +3,7 @@ import { db } from '@gedflow/db';
 import { user, session, account, passkey, rateLimit } from '@gedflow/db/schema/auth';
 import { genealogyTree, importSession, layoutSnapshot, treeMember, treeInvitation } from '@gedflow/db/schema/genealogy';
 import { treeHistory } from '@gedflow/db/schema/tree-history';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { exportTreeHistory } from './tree-history';
 import { listMcpTokens } from './mcp-tokens';
@@ -48,7 +48,7 @@ export async function exportAccountData(userId: string) {
     imports: await db.select({ fileName: importSession.fileName, sourceFormat: importSession.sourceFormat,
       status: importSession.status, createdAt: importSession.createdAt }).from(importSession).where(eq(importSession.userId, userId)),
     layouts: trees.length ? await db.select({ treeKey: layoutSnapshot.treeKey, layout: layoutSnapshot.layout }).from(layoutSnapshot)
-      .where(and(eq(layoutSnapshot.userId, userId), inArray(layoutSnapshot.treeKey, trees.map(tree => `account:${tree.id}`)))) : [],
+      .where(inArray(layoutSnapshot.treeId, trees.map(tree => tree.id))) : [],
   };
 }
 
