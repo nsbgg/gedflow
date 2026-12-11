@@ -24,6 +24,29 @@
 .research-page .research-timeline-help > summary::-webkit-details-marker { display: none; }
 .research-page .research-timeline-help[open] > summary { background: transparent; color: #e3f0d7; }
 .research-page .research-timeline-help > p { position: absolute; z-index: 30; right: 0; bottom: 40px; box-sizing: border-box; width: min(330px, calc(100vw - 64px)); padding: 16px 18px; margin: 0; border: 1px solid #687c5c; border-radius: 12px; background: #202a20; color: #d3dfcb; font-size: .8rem; line-height: 1.7; box-shadow: 0 8px 30px #0005; }
+/* Controls are portaled into the map only while native or fallback fullscreen is active. */
+.research-page .research-map-frame > .research-timeline-controls {
+  --timeline-muted: #52634b;
+  z-index: 700;
+  background: var(--map-control-bg);
+  border-color: var(--map-control-border);
+  color: var(--map-control-text);
+  color-scheme: light;
+}
+.research-page .research-map-frame[data-map-theme=dark] > .research-timeline-controls {
+  --timeline-muted: #b8c5ae;
+  color-scheme: dark;
+}
+.research-page .research-map-frame > .research-timeline-controls :is(.research-timeline-control-heading > label, .research-timeline-entry-count, .research-timeline-bounds, .research-timeline-bounds > span, .research-timeline-tick > span) { color: var(--timeline-muted); }
+.research-page .research-map-frame > .research-timeline-controls :is(output, .research-timeline-entry-count > strong) { color: var(--map-control-text); }
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-tick { background: var(--map-control-focus); }
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-minor-tick { background: var(--map-control-border); }
+.research-page .research-map-frame > .research-timeline-controls input[type=range] { accent-color: var(--map-control-focus); }
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-help > summary { color: var(--map-control-focus); }
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-help[open] > summary,
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-help > summary:hover { background: var(--map-control-hover); color: var(--map-control-text); }
+.research-page .research-map-frame > .research-timeline-controls .research-timeline-help > p { background: var(--map-control-bg); border-color: var(--map-control-border); color: var(--map-control-text); }
+.research-page .research-map-frame > .research-timeline-controls :is(summary,input):focus-visible { outline: 2px solid var(--map-control-focus); outline-offset: 2px; }
 .research-page .research-timeline-empty { display: grid; justify-items: center; gap: 14px; padding: 70px 20px; border: 1px dashed #46543f; border-radius: 14px; background: #1a211b; text-align: center; }
 .research-page .research-timeline-empty > svg { color: #b7d48e; }
 .research-page .research-timeline-empty h2 { margin: 0; font-size: 1.25rem; }

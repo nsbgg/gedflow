@@ -38,6 +38,26 @@ export function mountTimelineFullscreenCheck() {
       if (document.activeElement !== frame.querySelector('.research-fullscreen-button')) throw new Error('Leaving fullscreen must return focus to its button');
       return true;
     },
+    assertTheme(theme: 'light' | 'dark', fullscreen: boolean) {
+      const controls = host.querySelector<HTMLElement>('.research-timeline-controls')!;
+      const slider = controls.querySelector<HTMLInputElement>('input[type=range]')!;
+      const popup = controls.querySelector<HTMLElement>('.research-timeline-help > p')!;
+      const background = fullscreen ? (theme === 'light' ? 'rgb(247, 250, 244)' : 'rgb(32, 40, 32)') : 'rgb(35, 46, 34)';
+      const text = fullscreen ? (theme === 'light' ? 'rgb(38, 53, 32)' : 'rgb(211, 230, 186)') : 'rgb(238, 244, 230)';
+      if (frame.contains(controls) !== fullscreen) throw new Error('Theme check requires the expected fullscreen state');
+      if (getComputedStyle(controls).backgroundColor !== background) throw new Error('Timeline panel must follow the fullscreen map theme only');
+      if (getComputedStyle(controls.querySelector('output')!).color !== text) throw new Error('Selected year needs matching readable text');
+      if (getComputedStyle(popup).backgroundColor !== (fullscreen ? background : 'rgb(32, 42, 32)')) throw new Error('Timeline help popup must follow the same theme scope');
+      if (fullscreen) {
+        const accent = theme === 'light' ? 'rgb(69, 99, 50)' : 'rgb(183, 212, 142)';
+        const muted = theme === 'light' ? 'rgb(82, 99, 75)' : 'rgb(184, 197, 174)';
+        const bounds = [...controls.querySelectorAll('.research-timeline-bounds > span')];
+        if (bounds.length !== 2 || bounds.some(label => getComputedStyle(label).color !== muted)) throw new Error('Both year bounds need readable theme colors');
+        if (getComputedStyle(slider).accentColor !== accent || getComputedStyle(slider).colorScheme !== theme) throw new Error('Native year slider must use the matching theme');
+        if (getComputedStyle(popup).color !== text) throw new Error('Help popup text must contrast with its surface');
+      }
+      return { theme, fullscreen, background, text };
+    },
     dispose() { frame.requestFullscreen = originalRequest; flushSync(() => root.unmount()); host.remove(); },
   };
 }
