@@ -8,6 +8,7 @@ import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "../index";
 import { canonicalDocument, validateDocumentReferences } from "../services/tree-document";
 import { syncNormalizedTree } from "../services/tree-storage";
+import { collectTreeDateIds, removeUnreferencedDates } from '../services/date-cleanup';
 import { recordTreeHistory, listTreeHistory, getTreeHistory, exportTreeHistory, importTreeHistory, previewTreeHistory, applyTreeHistory, historyListInput, historyDetailInput, historyPreviewInput, historyApplyInput } from "../services/tree-history";
 import { createPerson, createPersonInput, updatePerson, updatePersonInput, createRelationship, createRelationshipInput, updateRelationship, updateRelationshipInput } from "../services/tree-editing";
 export const treeRouter = router({
@@ -114,13 +115,19 @@ export const treeRouter = router({
     delete: protectedProcedure
         .input(z.object({ id: z.string().min(1) }))
         .mutation(async ({ ctx, input }) => {
-        return collaborativeWrite(input.id, ctx.session.user.id, async () => {
-        if (collaborationPresence(input.id).some(item => item.userId !== ctx.session.user.id)) throw new TRPCError({ code: 'CONFLICT', message: 'Wait until collaborators finish editing before deleting this tree.' });
-        const deleted = await db
-            .delete(genealogyTree)
-            .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id)))
-            .returning({ id: genealogyTree.id });
-        return { deleted: deleted.length === 1 };
-        });
+            return collaborativeWrite(input.id, ctx.session.user.id, async () => {
+                if (collaborationPresence(input.id).some(item => item.userId !== ctx.session.user.id)) throw new TRPCError({ code: 'CONFLICT', message: 'Wait until collaborators finish editing before deleting this tree.' });
+                return db.transaction(async tx => {
+                    const [owned] = await tx.select({ id: genealogyTree.id }).from(genealogyTree)
+                        .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id))).limit(1);
+                    if (!owned) return { deleted: false };
+                    const dates = await collectTreeDateIds(tx, owned.id);
+                    const deleted = await tx.delete(genealogyTree)
+                        .where(and(eq(genealogyTree.id, input.id), eq(genealogyTree.ownerUserId, ctx.session.user.id)))
+                        .returning({ id: genealogyTree.id });
+                    await removeUnreferencedDates(tx, dates);
+                    return { deleted: deleted.length === 1 };
+                });
+            });
     }),
 });

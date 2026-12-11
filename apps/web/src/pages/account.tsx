@@ -262,7 +262,7 @@ export default function AccountPage() {
       </header>
 
       <div className="account-page-body">
-        <TreeInvitationAcceptance signedIn />
+        <TreeInvitationAcceptance key={session.data.user.id} signedIn />
         <aside className="account-sidebar" aria-label="Account sections">
           <span className="account-page-eyebrow">Account menu</span>
           <nav>

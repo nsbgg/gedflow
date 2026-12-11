@@ -54,8 +54,9 @@ beforeAll(async () => {
   const person = (id: string, isLiving: boolean) => ({ id, gender: 'U' as const, isLiving, names: [{ type: 'birth', value: id }], events: [], notes: [], residences: [], media: [], rawData: {} });
   treeId = (await owner.caller.tree.create({ title: 'Live test', data: { format: 'gedflow', version: 3, tree: { title: 'Live test' }, people: [person('private-living', true), person('deceased', false)], images: [], relationships: [] } })).id;
   for (const [target, role] of [[editor, 'editor'], [viewer, 'viewer']] as const) {
-    const invitation = await owner.caller.sharing.invite({ treeId, email: `${role === 'editor' ? 'live-editor' : 'live-viewer'}@example.test`, role });
-    await target.caller.sharing.accept({ token: invitation.token });
+    const invitation = await owner.caller.sharing.invite({ treeId, role, maxUsers: 1 });
+    const request = await target.caller.sharing.accept({ token: invitation.token });
+    await owner.caller.sharing.approveRequest({ treeId, requestId: request.requestId! });
   }
   await new Promise<void>((resolve, reject) => { server = app.listen(0, '127.0.0.1', () => resolve()); server.once('error', reject); });
   base = `http://127.0.0.1:${(server.address() as any).port}`;

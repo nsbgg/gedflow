@@ -1,12 +1,20 @@
 # Sharing and collaboration
 
 Open **Account → tree details → Sharing**. Only the tree owner manages access.
-Enter the recipient's email address, choose a role and select **Create invitation**.
-Copy the resulting link and send it to that person. No email is sent automatically.
+Choose a role and **Maximum people** (1–1000), then select **Create invitation link**.
+Copy the resulting link and send it to the intended people. No recipient email is
+required and no email is sent automatically. General account registration stays open.
 
-The recipient signs in with the invited account, verifies its email address, opens
-the link and explicitly accepts. For 2FA sign-in, reopen the invitation link after
-completing sign-in. New membership then appears in Account and opens in the editor.
+The recipient signs in or registers, verifies their own email, and chooses
+**Request access**. This only creates a pending request: no private tree data,
+history or saved layout becomes readable. The owner reviews the person's account
+in **Access requests** and explicitly approves or rejects it. Only approval creates
+membership. The recipient can check the status and then open the tree from their
+account. The link is retained in the current tab's session storage across sign-in
+and 2FA redirects; dismissal removes this local reminder.
+Opening another invitation in an already mounted account page updates the notice
+without reloading. Responses belonging to an older link are discarded when the
+link changes or the notice is dismissed.
 
 ## Roles and privacy
 
@@ -33,16 +41,26 @@ download their own copies. Choose Viewer unless full access is intended.
 
 ## Invitations and revocation
 
-- Invitations expire after seven days and work once. A new invitation to the same
-  address replaces the old pending link. At most 30 invitations are pending per tree.
+- Links expire after seven days. At most 30 active links may exist per tree.
+- The maximum counts approved distinct accounts, including already registered
+  users. Pending requests consume no places. Duplicate requests/approval of the
+  same request do not consume another place. Removing a member does not restore
+  previously used capacity. Creating a new link is an explicit new allowance.
 - Only a token hash is stored. The raw link is returned once and uses a URL fragment,
   so it is not sent in the initial HTTP request or ordinary referrer headers.
-- Acceptance checks the verified account email, current invitation and expiry in
-  a transaction. Knowing a link alone does not grant access.
-- The owner can change Editor/Viewer roles, revoke pending invitations and remove
-  accepted access. The owner's role cannot be reassigned through these controls.
-  Role changes and access removal also invalidate pending invitations for that
-  account, so an older link cannot restore its previous access.
+- Requesting access requires an authenticated verified account, an active link
+  and remaining capacity. It is not bound to a pre-entered email. Approval is
+  owner-only, bound to the tree/request, and checks expiry/revocation/capacity in
+  the transaction that creates membership. Concurrent approvals cannot exceed
+  the limit. Forwarding a link can create another request, never automatic access.
+- Already authorized members retain their existing role when following another
+  link; a link cannot silently upgrade them. Requests are account-specific and
+  cannot be inspected by another applicant.
+- Owners can revoke links, reject requests, change roles and remove access.
+  The owner role cannot be reassigned. Role changes/removal invalidate old pending
+  requests for the account so they cannot restore previous access. Existing
+  approved membership survives link expiry/revocation; removing membership is a
+  separate action.
 - Each subsequent tree/history/edit request checks the current membership. Changes
   take effect on the next server request. Previously downloaded or already visible
   data cannot be recalled. Connected editors receive the new redacted view automatically.
@@ -103,6 +121,17 @@ storage with a visible save warning; it never evicts existing positioning.
 
 ## Deployment and tests
 
+For limited links and approval requests, apply **0013_limited_invitation_links.sql**
+before starting the updated API. It revokes old email-bound invitation links and
+clears their obsolete recipient field; existing memberships are preserved.
+Owners must issue replacement links where needed. Migration **0012_orphan_dates_cleanup.sql**
+also removes existing unreferenced normalized dates, retaining values referenced
+by any surviving event, relationship, name or residence.
+
+The new flow does not implement E2EE. Existing server-side access and viewer
+privacy rules remain in force. Run `bun run db:migrate` for an existing installation;
+do not reset a populated database. These migrations must precede the new API/UI.
+
 Apply additive migration **0009_sleepy_johnny_blaze.sql** before starting the API.
 Existing trees remain private; migration does not create invitations or grant access.
 Account deletion still removes owned trees and their memberships/invitations through
@@ -117,16 +146,26 @@ and guest-session rows are not converted into permanent account data.
 Live presence and layout sharing currently run in **one API process**. Deploy one
 API instance; multiple instances need a shared presence/locking coordinator before
 being supported. Worker threads for layout calculations do not count as API instances.
+The shared LibSQL client serializes database operations with active transactions,
+including ordinary authentication queries, to prevent local SQLite write-lock
+collisions. Inside a transaction callback, use its supplied `tx` for queries;
+using the global `db` there would wait behind that same transaction. Nested
+`tx.transaction` savepoints remain available. This client queue does not coordinate
+separate API processes or external database connections.
 Forward `/collaboration/*` to the API with streaming enabled (no proxy buffering)
 and a long read timeout. It uses the configured `CORS_ORIGIN` and authenticated
 HTTP cookies. No new database migration is needed for ephemeral presence.
 
 Run `bun test apps/server/tests/tree-sharing.test.ts --timeout 30000`. Tests use
-synthetic accounts and cover owner-only controls, hashed/single-use/expired links,
-wrong or unverified recipients, server-side redaction, viewer write/history denial,
+synthetic accounts and cover owner-only controls, hashed/expired links,
+unverified recipients, server-side redaction, viewer write/history denial,
 editor attribution, conflicts, role downgrades and immediate revocation.
 Stored-layout tests also verify that caches cannot bypass viewer restrictions or
 leak through account exports.
 Run `bun test apps/server/tests/collaboration-stream.test.ts --timeout 30000`
 separately for live sessions, presence privacy, revision events and revocation.
 The backend test runner starts each database integration file in a fresh process.
+Run `bun test apps/server/tests/invitation-links.test.ts --timeout 30000` for
+limited links, pending requests, owner approval, concurrent capacity checks,
+duplicate approvals, role preservation and transaction rollback after a failed
+membership insert. Migration tests also verify legacy-link invalidation.

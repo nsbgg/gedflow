@@ -35,9 +35,22 @@ export const treeInvitation = sqliteTable('genealogy_tree_invitation', {
   email: text('email').notNull(),
   role: text('role', { enum: ['editor', 'viewer'] }).notNull(),
   tokenHash: text('token_hash').notNull().unique(),
+  maxUsers: integer('max_users').default(1).notNull(),
+  approvedUsers: integer('approved_users').default(0).notNull(),
+  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
   createdAt: createdAt(),
 }, table => [index('tree_invitation_tree_idx').on(table.treeId)]);
+
+export const treeJoinRequest = sqliteTable('genealogy_tree_join_request', {
+  id: text('id').primaryKey(),
+  treeId: text('tree_id').notNull().references(() => genealogyTree.id, { onDelete: 'cascade' }),
+  invitationId: text('invitation_id').notNull().references(() => treeInvitation.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  status: text('status', { enum: ['pending', 'approved', 'rejected', 'revoked'] }).default('pending').notNull(),
+  createdAt: createdAt(),
+  reviewedAt: integer('reviewed_at', { mode: 'timestamp_ms' }),
+}, table => [uniqueIndex('tree_join_request_invitation_user_idx').on(table.invitationId, table.userId), index('tree_join_request_tree_idx').on(table.treeId), index('tree_join_request_user_idx').on(table.userId)]);
 
 export const person = sqliteTable("genealogy_person", {
   id: text("id").primaryKey(),

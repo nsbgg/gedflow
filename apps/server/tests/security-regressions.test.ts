@@ -53,8 +53,9 @@ test('account positioning survives tree and session churn while snapshot payload
 });
 
 test('an editor cannot import an apparent native owner history event', async () => {
-  const invitation = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
-  await editor.sharing.accept({ token: invitation.token });
+  const invitation = await owner.sharing.invite({ treeId, role: 'editor', maxUsers: 1 });
+  const request = await editor.sharing.accept({ token: invitation.token });
+  await owner.sharing.approveRequest({ treeId, requestId: request.requestId! });
   const archive = await owner.tree.historyExport({ treeId });
   archive.entries[0]!.actorName = 'owner'; archive.entries[0]!.source = 'web';
   await editor.tree.historyImport({ treeId, archive });
@@ -80,6 +81,6 @@ test('activity stays tree scoped and request budgets reset after expiry', async 
 
 test('sharing mutations enforce their per-user budget even on invalid invitation attempts', async () => {
   const limited = caller('budget-test');
-  for (let i = 0; i < 30; i++) await expect(limited.sharing.accept({ token: 'a'.repeat(43) })).rejects.toThrow('invited account');
+  for (let i = 0; i < 30; i++) await expect(limited.sharing.accept({ token: 'a'.repeat(43) })).rejects.toThrow('verified email');
   await expect(limited.sharing.accept({ token: 'a'.repeat(43) })).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
 });

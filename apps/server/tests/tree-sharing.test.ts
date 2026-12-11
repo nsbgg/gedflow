@@ -32,22 +32,26 @@ beforeAll(async () => {
 });
 afterAll(() => { client.close(); try { rmSync(directory, { recursive: true, force: true }); } catch (error) { if (!['EBUSY', 'EPERM'].includes((error as NodeJS.ErrnoException).code || '')) throw error; } });
 
-test('invitations are owner-only, hashed, email-bound, expiring and single-use', async () => {
+test('invitation links are owner-only, hashed, expiring and require explicit owner approval', async () => {
   expect(await stranger.tree.get({ id: treeId })).toBeNull();
-  await expect(stranger.sharing.invite({ treeId, email: 'stranger@example.test', role: 'editor' })).rejects.toThrow('not found');
-  const invite = await owner.sharing.invite({ treeId, email: 'viewer@example.test', role: 'viewer' });
+  await expect(stranger.sharing.invite({ treeId, role: 'editor', maxUsers: 1 })).rejects.toThrow('not found');
+  const invite = await owner.sharing.invite({ treeId, role: 'viewer', maxUsers: 1 });
   const stored = await client.execute({ sql: 'SELECT token_hash FROM genealogy_tree_invitation WHERE id=?', args: [invite.id] });
   expect(stored.rows).toHaveLength(1);
   expect(stored.rows[0]!.token_hash).not.toBe(invite.token);
   expect(JSON.stringify(await owner.sharing.list({ treeId }))).not.toContain(invite.token);
-  await expect(editor.sharing.accept({ token: invite.token })).rejects.toThrow('invited account');
-  expect(await viewer.sharing.accept({ token: invite.token })).toEqual({ treeId, role: 'viewer' });
-  await expect(viewer.sharing.accept({ token: invite.token })).rejects.toThrow();
-  const unverified = await owner.sharing.invite({ treeId, email: 'stranger@example.test', role: 'viewer' });
+  const forwarded = await editor.sharing.accept({ token: invite.token });
+  expect(forwarded.status).toBe('pending');
+  expect(await editor.tree.get({ id: treeId })).toBeNull();
+  const request = await viewer.sharing.accept({ token: invite.token });
+  expect(request.status).toBe('pending');
+  await owner.sharing.approveRequest({ treeId, requestId: request.requestId! });
+  expect(await viewer.sharing.accept({ token: invite.token })).toEqual({ status: 'approved', treeId, role: 'viewer' });
+  const unverified = await owner.sharing.invite({ treeId, role: 'viewer', maxUsers: 1 });
   await expect(stranger.sharing.accept({ token: unverified.token })).rejects.toThrow();
   await owner.sharing.revokeInvitation({ treeId, id: unverified.id });
   await expect(stranger.sharing.accept({ token: unverified.token })).rejects.toThrow();
-  const expired = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
+  const expired = await owner.sharing.invite({ treeId, role: 'editor', maxUsers: 1 });
   await client.execute({ sql: 'UPDATE genealogy_tree_invitation SET expires_at=? WHERE id=?', args: [Date.now() - 1, expired.id] });
   await expect(editor.sharing.accept({ token: expired.token })).rejects.toThrow();
 });
@@ -120,8 +124,9 @@ test('account tree saves retain canonical life selections and reject invalid sta
 });
 
 test('editors collaborate with revision conflicts and attribution; downgrades and revocation apply immediately', async () => {
-  const invite = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
-  await editor.sharing.accept({ token: invite.token });
+  const invite = await owner.sharing.invite({ treeId, role: 'editor', maxUsers: 1 });
+  const request = await editor.sharing.accept({ token: invite.token });
+  await owner.sharing.approveRequest({ treeId, requestId: request.requestId! });
   expect(((await editor.tree.get({ id: treeId }))!.data as any).people).toHaveLength(4);
   expect(await editor.tree.update({ id: treeId, expectedRevision: 0, data, title: 'Edited collaboratively' })).toEqual({ updated: true, revision: 1 });
   await expect(owner.tree.update({ id: treeId, expectedRevision: 0, data })).rejects.toThrow('changed');
@@ -129,14 +134,14 @@ test('editors collaborate with revision conflicts and attribution; downgrades an
   expect((await editor.tree.historyExport({ treeId })).entries).toHaveLength(2);
   await expect(editor.sharing.changeRole({ treeId, userId: 'viewer', role: 'editor' })).rejects.toThrow();
   await expect(owner.sharing.changeRole({ treeId, userId: 'owner', role: 'viewer' })).rejects.toThrow('owner role');
-  const staleEditorInvite = await owner.sharing.invite({ treeId, email: 'editor@example.test', role: 'editor' });
+  const staleEditorInvite = await owner.sharing.invite({ treeId, role: 'editor', maxUsers: 1 });
   await owner.sharing.changeRole({ treeId, userId: 'editor', role: 'viewer' });
-  await expect(editor.sharing.accept({ token: staleEditorInvite.token })).rejects.toThrow();
+  expect(await editor.sharing.accept({ token: staleEditorInvite.token })).toMatchObject({ status: 'approved', role: 'viewer' });
   expect(((await editor.tree.get({ id: treeId }))!.data as any).people).toHaveLength(2);
   await expect(editor.tree.update({ id: treeId, expectedRevision: 1, data })).rejects.toThrow();
-  const staleViewerInvite = await owner.sharing.invite({ treeId, email: 'viewer@example.test', role: 'editor' });
+  const staleViewerInvite = await owner.sharing.invite({ treeId, role: 'editor', maxUsers: 1 });
   await owner.sharing.removeMember({ treeId, userId: 'viewer' });
-  await expect(viewer.sharing.accept({ token: staleViewerInvite.token })).rejects.toThrow();
+  expect((await viewer.sharing.accept({ token: staleViewerInvite.token })).status).toBe('pending');
   expect(await viewer.tree.get({ id: treeId })).toBeNull();
   expect((await viewer.tree.list()).some(tree => tree.id === treeId)).toBe(false);
 });

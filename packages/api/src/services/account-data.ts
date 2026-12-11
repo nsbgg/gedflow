@@ -1,12 +1,13 @@
 import { auth } from '@gedflow/auth';
 import { db } from '@gedflow/db';
 import { user, session, account, passkey, rateLimit } from '@gedflow/db/schema/auth';
-import { genealogyTree, importSession, layoutSnapshot, treeMember, treeInvitation } from '@gedflow/db/schema/genealogy';
+import { genealogyTree, importSession, layoutSnapshot, treeMember, treeInvitation, treeJoinRequest } from '@gedflow/db/schema/genealogy';
 import { treeHistory } from '@gedflow/db/schema/tree-history';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, or, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { exportTreeHistory } from './tree-history';
 import { listMcpTokens } from './mcp-tokens';
+import { collectTreeDateIds, removeUnreferencedDates } from './date-cleanup';
 
 export async function confirmAccountPassword(userId: string, password: string, headers: Headers) {
   const key = `account-data:${userId}`;
@@ -35,11 +36,20 @@ export async function exportAccountData(userId: string) {
   for (const tree of trees) exportedTrees.push({ id: tree.id, title: tree.title, revision: tree.revision,
     sourceFormat: tree.sourceFormat, createdAt: tree.createdAt, updatedAt: tree.updatedAt,
     document: tree.data, history: await exportTreeHistory(userId, { treeId: tree.id }) });
+  const memberships = await db.select({ treeId: treeMember.treeId, role: treeMember.role }).from(treeMember).where(eq(treeMember.userId, userId));
+  const visibleTrees = new Set([...trees.map(tree => tree.id), ...memberships.map(member => member.treeId)]);
+  const requests = await db.select({ id: treeJoinRequest.id, treeId: treeJoinRequest.treeId, invitationId: treeJoinRequest.invitationId,
+    userId: treeJoinRequest.userId, status: treeJoinRequest.status, createdAt: treeJoinRequest.createdAt, reviewedAt: treeJoinRequest.reviewedAt })
+    .from(treeJoinRequest).where(trees.length
+      ? or(eq(treeJoinRequest.userId, userId), inArray(treeJoinRequest.treeId, trees.map(tree => tree.id)))
+      : eq(treeJoinRequest.userId, userId));
   return { format: 'gedflow-account' as const, version: 1, exportedAt: new Date().toISOString(), profile,
     trees: exportedTrees,
-    memberships: await db.select({ treeId: treeMember.treeId, role: treeMember.role }).from(treeMember).where(eq(treeMember.userId, userId)),
-    invitations: await db.select({ treeId: treeInvitation.treeId, email: treeInvitation.email, role: treeInvitation.role, expiresAt: treeInvitation.expiresAt })
+    memberships,
+    invitations: await db.select({ id: treeInvitation.id, treeId: treeInvitation.treeId, role: treeInvitation.role,
+      maxUsers: treeInvitation.maxUsers, approvedUsers: treeInvitation.approvedUsers, expiresAt: treeInvitation.expiresAt, revokedAt: treeInvitation.revokedAt })
       .from(treeInvitation).where(eq(treeInvitation.createdBy, userId)),
+    joinRequests: requests.map(({ treeId, ...request }) => ({ ...request, ...(visibleTrees.has(treeId) ? { treeId } : {}) })),
     connections: await listMcpTokens(userId),
     passkeys: await db.select({ name: passkey.name, createdAt: passkey.createdAt }).from(passkey).where(eq(passkey.userId, userId)),
     sessions: await db.select({ createdAt: session.createdAt, expiresAt: session.expiresAt,
@@ -56,20 +66,10 @@ export async function deleteAccountData(userId: string) {
   return db.transaction(async tx => {
     const [foreignKeys] = await tx.all<{ foreign_keys: number }>(sql`PRAGMA foreign_keys`);
     if (foreignKeys?.foreign_keys !== 1) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Account deletion is temporarily unavailable.' });
-    // Date rows have no tree owner FK. Capture referenced dates and old normalized
-    // date IDs before cascading the trees; preserve dates still used elsewhere.
-    const dates = await tx.all<{ id: string }>(sql`
-      SELECT d.id FROM genealogy_date d WHERE
-        EXISTS (SELECT 1 FROM genealogy_tree t WHERE t.owner_user_id = ${userId} AND substr(d.id,1,length(t.id)+1) = t.id || ':')
-        OR d.id IN (
-          SELECT e.date_id FROM genealogy_person_event e JOIN genealogy_person p ON p.id=e.person_id JOIN genealogy_tree t ON t.id=p.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT r.start_date_id FROM genealogy_relationship r JOIN genealogy_tree t ON t.id=r.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT r.end_date_id FROM genealogy_relationship r JOIN genealogy_tree t ON t.id=r.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT n.from_date_id FROM genealogy_person_name n JOIN genealogy_person p ON p.id=n.person_id JOIN genealogy_tree t ON t.id=p.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT n.to_date_id FROM genealogy_person_name n JOIN genealogy_person p ON p.id=n.person_id JOIN genealogy_tree t ON t.id=p.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT r.from_date_id FROM genealogy_person_residence r JOIN genealogy_person p ON p.id=r.person_id JOIN genealogy_tree t ON t.id=p.tree_id WHERE t.owner_user_id=${userId}
-          UNION SELECT r.to_date_id FROM genealogy_person_residence r JOIN genealogy_person p ON p.id=r.person_id JOIN genealogy_tree t ON t.id=p.tree_id WHERE t.owner_user_id=${userId}
-        )`);
+    // Capture candidates before the tree/person cascades remove their references.
+    const trees = await tx.select({ id: genealogyTree.id }).from(genealogyTree).where(eq(genealogyTree.ownerUserId, userId));
+    const dates: string[] = [];
+    for (const tree of trees) dates.push(...await collectTreeDateIds(tx, tree.id));
     await tx.delete(importSession).where(eq(importSession.userId, userId));
     // Other owners' trees survive. Retained collaborative history loses the name.
     await tx.update(treeHistory).set({ actorName: 'Deleted account' }).where(eq(treeHistory.userId, userId));
@@ -78,11 +78,7 @@ export async function deleteAccountData(userId: string) {
       OR CASE WHEN json_valid(value) THEN json_extract(value,'$.userId') END = ${userId}
       OR CASE WHEN json_valid(value) THEN json_extract(value,'$.userData.id') END = ${userId}`);
     await tx.delete(user).where(eq(user.id, userId));
-    for (const date of dates) await tx.run(sql`DELETE FROM genealogy_date WHERE id=${date.id}
-      AND NOT EXISTS (SELECT 1 FROM genealogy_person_event WHERE date_id=${date.id})
-      AND NOT EXISTS (SELECT 1 FROM genealogy_relationship WHERE start_date_id=${date.id} OR end_date_id=${date.id})
-      AND NOT EXISTS (SELECT 1 FROM genealogy_person_name WHERE from_date_id=${date.id} OR to_date_id=${date.id})
-      AND NOT EXISTS (SELECT 1 FROM genealogy_person_residence WHERE from_date_id=${date.id} OR to_date_id=${date.id})`);
+    await removeUnreferencedDates(tx, dates);
     await tx.delete(rateLimit).where(eq(rateLimit.key, `account-data:${userId}`));
     return { deleted: true };
   });

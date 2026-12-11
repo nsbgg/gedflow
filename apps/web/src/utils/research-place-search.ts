@@ -17,10 +17,49 @@ export function parsePlaceSearchResults(value: unknown): MapSearchResult[] {
 }
 
 const CACHE_KEY = 'gedflow-place-search-de-v3';
+const CACHE_CLEAR_KEY = 'gedflow-place-cache-cleared';
 const cache = new Map<string, { results: MapSearchResult[]; expires: number }>();
 let cacheLoaded = false;
+let cacheGeneration = 0;
+let cacheWindow: Window | undefined;
+let observedClearMarker: string | null | undefined;
+
+function readClearMarker() {
+  try { return localStorage.getItem(CACHE_CLEAR_KEY); } catch { return null; }
+}
+
+function invalidatePrivatePlaceMemory() {
+  cacheGeneration++;
+  cache.clear();
+  cacheLoaded = true;
+}
+
+function observePlaceCacheDeletion() {
+  if (typeof window === 'undefined' || cacheWindow === window) return;
+  cacheWindow = window;
+  window.addEventListener('storage', event => {
+    if (event.key === null || event.key === CACHE_CLEAR_KEY || (event.key === CACHE_KEY && event.newValue === null)) {
+      invalidatePrivatePlaceMemory();
+      observedClearMarker = readClearMarker();
+    }
+  });
+}
+
+/** Clear personal place queries without changing the map consent/theme preferences. */
+export function clearPrivatePlaceCache() {
+  invalidatePrivatePlaceMemory();
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* Memory still clears when storage is unavailable. */ }
+  // A non-personal marker prevents another tab's pending fetch from refilling
+  // erased storage before that tab receives the asynchronous storage event.
+  try { localStorage.setItem(CACHE_CLEAR_KEY, crypto.randomUUID()); } catch { /* The same-tab generation still fences pending requests. */ }
+  observedClearMarker = readClearMarker();
+}
 
 function loadCache() {
+  observePlaceCacheDeletion();
+  const marker = readClearMarker();
+  if (observedClearMarker !== undefined && marker !== observedClearMarker) invalidatePrivatePlaceMemory();
+  observedClearMarker = marker;
   if (cacheLoaded) return;
   cacheLoaded = true;
   try {
@@ -47,6 +86,8 @@ export async function reverseMapLocation(lat: number, lon: number, signal: Abort
 async function lookupLocations(procedure: 'search' | 'reverse', input: object, key: string, signal: AbortSignal): Promise<MapSearchResult[]> {
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   loadCache();
+  const generation = cacheGeneration;
+  const clearMarker = readClearMarker();
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return cached.results;
   const serverUrl = import.meta.env.VITE_SERVER_URL || 'http://localhost:3000';
@@ -55,6 +96,7 @@ async function lookupLocations(procedure: 'search' | 'reverse', input: object, k
   });
   if (!response.ok) throw new Error('Die Ortssuche ist momentan nicht verfügbar. Versuche es später erneut.');
   const payload = await response.json();
+  if (generation !== cacheGeneration || clearMarker !== readClearMarker()) throw new DOMException('Place lookup was cleared', 'AbortError');
   const raw = payload.result?.data?.json ?? payload.result?.data;
   const results = parsePlaceSearchResults(Array.isArray(raw) ? raw : raw ? [raw] : []);
   if (!payload.result) throw new Error('Die Ortssuche konnte nicht gelesen werden.');

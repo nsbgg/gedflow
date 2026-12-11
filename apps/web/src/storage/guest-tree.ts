@@ -3,6 +3,7 @@ import { relationshipTypeDefinitionsSchema, type RelationshipTypeDefinition } fr
 import { emptyResearchData, researchDataSchema, pruneResearchPeople, type ResearchData } from '@gedflow/api/domain/research';
 import { compactGuestHistory, expandGuestHistory } from './guest-history-codec';
 import type { CompactHistoryArchive } from '@gedflow/api/domain/history-archive';
+import { clearPrivatePlaceCache } from '../utils/research-place-search';
 
 const DATABASE_NAME = "gedflow-guest";
 const DATABASE_VERSION = 1;
@@ -148,6 +149,7 @@ function writeFallbackTree(record: GuestTreeRecord) {
 }
 
 function removeFallbackTree() {
+  clearPrivatePlaceCache();
   try { localStorage.removeItem(FALLBACK_STORAGE_KEY); localStorage.removeItem(ACTIVITY_STORAGE_KEY); } catch { /* best effort */ }
 }
 
@@ -318,6 +320,7 @@ export async function isGuestTreeActive(now = Date.now()): Promise<boolean> {
 }
 
 export async function deleteGuestTree() {
+  clearPrivatePlaceCache();
   try {
     await withStore<undefined>("readwrite", (store) => { store.delete(ACTIVITY_ID); return store.delete(RECORD_ID); });
   } catch {

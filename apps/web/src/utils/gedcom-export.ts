@@ -10,20 +10,26 @@ function clean(value: unknown) {
   return String(value || "").replace(/[\r\n]/g, " ").trim();
 }
 
+function addNote(lines: string[], level: number, value: unknown) {
+  const [first = '', ...continuations] = String(value ?? '').split(/\r\n|\r|\n/);
+  lines.push(`${level} NOTE${first ? ` ${first}` : ''}`);
+  for (const continuation of continuations) lines.push(`${level + 1} CONT${continuation ? ` ${continuation}` : ''}`);
+}
+
 function addEvent(lines: string[], event: EventRecord) {
   if (!event.type) return;
   if (!/^[A-Z_][A-Z_0-9]*$/i.test(event.type)) return;
   lines.push(`1 ${clean(event.type)}${event.value ? ` ${clean(event.value)}` : ''}`);
   if (event.date) lines.push(`2 DATE ${clean(event.date)}`);
   if (event.place) lines.push(`2 PLAC ${clean(event.place)}`);
-  for (const note of event.notes || []) lines.push(`2 NOTE ${clean(note)}`);
+  for (const note of event.notes || []) addNote(lines, 2, note);
   for (const source of event.sources || []) lines.push(`2 SOUR ${clean(source)}`);
   for (const media of event.media || []) lines.push(`2 OBJE ${clean(media)}`);
 }
 
 function addNotes(lines: string[], notes: unknown) {
   const values = Array.isArray(notes) ? notes : notes ? [notes] : [];
-  for (const note of values) lines.push(`1 NOTE ${clean(note)}`);
+  for (const note of values) addNote(lines, 1, note);
 }
 
 function addPersonMedia(lines: string[], person: Datum) {
@@ -33,6 +39,50 @@ function addPersonMedia(lines: string[], person: Datum) {
       lines.push("1 OBJE");
       lines.push(`2 FILE ${clean((image as { src: string }).src)}`);
     }
+  }
+}
+
+/** Preserve only opaque custom subtrees. Known facts are emitted from the current
+ * editable model, never replayed from the original GEDCOM record. */
+function addCustomTags(lines: string[], person: Datum) {
+  const tags = person.data.customTags;
+  if (!tags || typeof tags !== 'object' || Array.isArray(tags)) return;
+  const customTag = (tag: string) => /^_[A-Z_0-9]+$/i.test(tag) && !tag.toUpperCase().startsWith('_GEDFLOW_');
+  const customValue = (value: string) => value.replace(/[\r\n]/g, ' ');
+  const raw = (Array.isArray(person.data.rawGedcom) ? person.data.rawGedcom : [])
+    .map((line: unknown) => typeof line === 'string' && !/[\r\n]/.test(line)
+      ? line.match(/^(\d+)\s+([A-Z_][A-Z_0-9]*)(?:[ \t](.*))?$/i) : null);
+  const remaining = new Map(Object.entries(tags).filter(([tag, values]) => customTag(tag) && Array.isArray(values))
+    .map(([tag, values]) => [tag, (values as unknown[]).filter((value): value is string => typeof value === 'string')]));
+  // The parser also lists level-two custom values in the flat customTags map.
+  // Reserve only those occurrences for their raw subtree, not the whole tag:
+  // the same tag may independently have a newly edited top-level value.
+  for (const record of raw) {
+    if (!record || Number(record[1]) !== 2) continue;
+    const values = remaining.get(record[2]!);
+    const position = values?.indexOf(record[3] || '') ?? -1;
+    if (position !== -1) values!.splice(position, 1);
+  }
+  for (let index = 0; index < raw.length; index++) {
+    const root = raw[index];
+    if (!root || Number(root[1]) !== 1 || !customTag(root[2]!)) continue;
+    const values = remaining.get(root[2]!);
+    const position = values?.indexOf(root[3] || '') ?? -1;
+    if (position === -1) continue;
+    values!.splice(position, 1);
+    lines.push(`1 ${root[2]}${root[3] ? ` ${customValue(root[3])}` : ''}`);
+    let previousLevel = 1;
+    for (let child = index + 1; child < raw.length; child++) {
+      const record = raw[child];
+      if (!record || Number(record[1]) <= 1) break;
+      const level = Number(record[1]);
+      if (!Number.isSafeInteger(level) || level > previousLevel + 1) break;
+      lines.push(`${level} ${record[2]}${record[3] ? ` ${customValue(record[3])}` : ''}`);
+      previousLevel = level;
+    }
+  }
+  for (const [tag, values] of remaining) {
+    for (const value of values) lines.push(`1 ${tag}${value ? ` ${customValue(value)}` : ''}`);
   }
 }
 
@@ -93,6 +143,7 @@ export function createGedcom(data: Data, options: { relationshipTypes?: Readonly
     addNotes(lines, person.data.notes);
     for (const source of Array.isArray(person.data.sources) ? person.data.sources : []) lines.push(`1 SOUR ${clean(source)}`);
     addPersonMedia(lines, person);
+    addCustomTags(lines, person);
     for (const family of families) {
       if (family.relation.personIds.includes(person.id)) lines.push(`1 FAMS ${family.id}`);
       if (family.relation.childIds.includes(person.id)) {

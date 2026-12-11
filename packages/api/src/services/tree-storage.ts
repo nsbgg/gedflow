@@ -4,7 +4,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { CanonicalDocument } from "./tree-document";
 import { isPersonLifeStatus } from '../domain/person-life-status';
+import { collectTreeDateIds, removeUnreferencedDates } from './date-cleanup';
 export async function syncNormalizedTree(transaction: Parameters<Parameters<typeof db.transaction>[0]>[0], treeId: string, document: CanonicalDocument, previous?: CanonicalDocument) {
+    const oldDateIds = await collectTreeDateIds(transaction, treeId);
     const peopleBefore = new Map(previous?.people.map(item => [item.id, item]));
     const peopleAfter = new Map(document.people.map(item => [item.id, item]));
     const relationshipsBefore = new Map(previous?.relationships.map(item => [item.id, item]));
@@ -103,4 +105,5 @@ export async function syncNormalizedTree(transaction: Parameters<Parameters<type
                 placeName: item.place?.name, latitude: item.place?.lat, longitude: item.place?.lon });
         }
     }
+    await removeUnreferencedDates(transaction, oldDateIds);
 }

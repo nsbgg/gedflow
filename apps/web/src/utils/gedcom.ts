@@ -43,7 +43,7 @@ function appendContinuation(current: string, tag: string, value: string) {
 }
 
 function parseLine(line: string) {
-  const match = line.match(/^(\d+)\s+(?:(@[^\s]+@)\s+)?([^\s]+)(?:\s+(.*))?$/);
+  const match = line.match(/^(\d+)\s+(?:(@[^\s]+@)\s+)?([^\s]+)(?:[ \t](.*))?$/);
   return match ? { level: Number(match[1]), xref: match[2], tag: match[3], value: match[4] || "" } : null;
 }
 
@@ -60,7 +60,7 @@ export function parseGedcom(gedText: string): Data {
   const families: Record<string, ParsedFamily> = {};
   let current: CurrentRecord = null;
   let currentEvent: GedcomEvent | null = null;
-  let currentNote = "";
+  let currentNote: { values: string[]; index: number; level: number } | null = null;
   let currentFamilyLink: FamilyLink | null = null;
   let currentPersonImage: { src: string; name: string } | null = null;
   let inHeader = false;
@@ -74,7 +74,7 @@ export function parseGedcom(gedText: string): Data {
     if (parsed.level === 0) {
       inHeader = parsed.tag === 'HEAD';
       currentEvent = null;
-      currentNote = "";
+      currentNote = null;
       currentFamilyLink = null;
       currentPersonImage = null;
       if (parsed.xref && parsed.tag === "INDI") {
@@ -104,6 +104,11 @@ export function parseGedcom(gedText: string): Data {
     if (!current) continue;
     current.value.rawGedcom.push(line);
     const record = current.value;
+    if (currentNote && parsed.level <= currentNote.level) currentNote = null;
+    if (currentNote && parsed.level === currentNote.level + 1 && (parsed.tag === 'CONT' || parsed.tag === 'CONC')) {
+      currentNote.values[currentNote.index] = appendContinuation(currentNote.values[currentNote.index]!, parsed.tag, parsed.value);
+      continue;
+    }
 
     if (current.type === "person") {
       const person = record as ParsedPerson;
@@ -161,8 +166,8 @@ export function parseGedcom(gedText: string): Data {
           if (link && typeof link.url === 'string' && typeof link.label === 'string') person.data.links = [...(Array.isArray(person.data.links) ? person.data.links : []).filter(item => item?.url !== link.url), link];
         } catch { addCustomTag(person, parsed.tag, parsed.value); }
       } else if (parsed.level === 1 && parsed.tag === "NOTE") {
-        currentNote = parsed.value;
-        person.notes.push(currentNote);
+        person.notes.push(parsed.value);
+        currentNote = { values: person.notes, index: person.notes.length - 1, level: 1 };
       } else if (parsed.level === 1 && parsed.tag === "SOUR") addReference(person, "sources", parsed.value);
       else if (parsed.level === 1 && parsed.tag === "OBJE") {
         if (parsed.value) addReference(person, "media", parsed.value);
@@ -181,7 +186,11 @@ export function parseGedcom(gedText: string): Data {
       }
       else if (parsed.level === 2 && currentEvent && parsed.tag === "DATE") currentEvent.date = parsed.value;
       else if (parsed.level === 2 && currentEvent && parsed.tag === "PLAC") currentEvent.place = parsed.value;
-      else if (parsed.level === 2 && currentEvent && parsed.tag === "NOTE") currentEvent.notes = [...(currentEvent.notes || []), parsed.value];
+      else if (parsed.level === 2 && currentEvent && parsed.tag === "NOTE") {
+        currentEvent.notes ||= [];
+        currentEvent.notes.push(parsed.value);
+        currentNote = { values: currentEvent.notes, index: currentEvent.notes.length - 1, level: 2 };
+      }
       else if (parsed.level === 2 && currentEvent && parsed.tag === "SOUR") currentEvent.sources = [...(currentEvent.sources || []), parsed.value];
       else if (parsed.level === 2 && currentEvent && parsed.tag === "OBJE") currentEvent.media = [...(currentEvent.media || []), parsed.value];
       else if (parsed.level === 2 && currentFamilyLink && parsed.tag === "PEDI") currentFamilyLink.pedigree = parsed.value;
@@ -189,10 +198,7 @@ export function parseGedcom(gedText: string): Data {
       else if (parsed.level === 2 && currentFamilyLink && parsed.tag === "STAT") currentFamilyLink.status = parsed.value;
       else if (parsed.level === 2 && parsed.tag === "GIVN") person.data.firstName = parsed.value;
       else if (parsed.level === 2 && parsed.tag === "SURN") person.data.lastName = parsed.value;
-      else if (parsed.level >= 2 && (parsed.tag === "CONT" || parsed.tag === "CONC") && currentNote) {
-        currentNote = appendContinuation(currentNote, parsed.tag, parsed.value);
-        person.notes[person.notes.length - 1] = currentNote;
-      } else if (parsed.level <= 2) addCustomTag(person, parsed.tag, parsed.value);
+      else if (parsed.level <= 2) addCustomTag(person, parsed.tag, parsed.value);
     } else {
       const family = record as ParsedFamily;
       if (parsed.level === 1 && !familyEventTags.has(parsed.tag)) currentEvent = null;
@@ -202,19 +208,20 @@ export function parseGedcom(gedText: string): Data {
         currentEvent = { type: parsed.tag, value: parsed.value || undefined };
         family.events.push(currentEvent);
       } else if (parsed.level === 1 && parsed.tag === "NOTE") {
-        currentNote = parsed.value;
-        family.notes.push(currentNote);
+        family.notes.push(parsed.value);
+        currentNote = { values: family.notes, index: family.notes.length - 1, level: 1 };
       } else if (parsed.level === 1 && parsed.tag === "SOUR") addReference(family, "sources", parsed.value);
       else if (parsed.level === 1 && parsed.tag === "OBJE") addReference(family, "media", parsed.value);
       else if (parsed.level === 2 && currentEvent && parsed.tag === "DATE") currentEvent.date = parsed.value;
       else if (parsed.level === 2 && currentEvent && parsed.tag === "PLAC") currentEvent.place = parsed.value;
-      else if (parsed.level === 2 && currentEvent && parsed.tag === "NOTE") currentEvent.notes = [...(currentEvent.notes || []), parsed.value];
+      else if (parsed.level === 2 && currentEvent && parsed.tag === "NOTE") {
+        currentEvent.notes ||= [];
+        currentEvent.notes.push(parsed.value);
+        currentNote = { values: currentEvent.notes, index: currentEvent.notes.length - 1, level: 2 };
+      }
       else if (parsed.level === 2 && currentEvent && parsed.tag === "SOUR") currentEvent.sources = [...(currentEvent.sources || []), parsed.value];
       else if (parsed.level === 2 && currentEvent && parsed.tag === "OBJE") currentEvent.media = [...(currentEvent.media || []), parsed.value];
-      else if (parsed.level >= 2 && (parsed.tag === "CONT" || parsed.tag === "CONC") && currentNote) {
-        currentNote = appendContinuation(currentNote, parsed.tag, parsed.value);
-        family.notes[family.notes.length - 1] = currentNote;
-      } else if (parsed.level <= 2) addCustomTag(family, parsed.tag, parsed.value);
+      else if (parsed.level <= 2) addCustomTag(family, parsed.tag, parsed.value);
     }
   }
 

@@ -147,7 +147,7 @@ export default function AccountTreeDetailsPage() {
             <div><span className="account-page-eyebrow">Access</span><h2>Sharing</h2></div>
             <Share2 aria-hidden="true" />
           </div>
-          <TreeSharing treeId={tree.id} role={tree.role || 'owner'} />
+          <TreeSharing key={`${session.data?.user?.id}:${tree.id}:${tree.role}`} treeId={tree.id} role={tree.role || 'owner'} />
         </section>
       </div>
     </div>}

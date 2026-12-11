@@ -25,7 +25,7 @@ test('first start creates the schema and repeat starts preserve data', async () 
     expect(await initializeLocalDatabase(client, url)).toBe(true);
     const { rows } = await client.execute("SELECT name FROM sqlite_master WHERE type='table'");
     const names = rows.map(row => row.name);
-    for (const table of ['user', 'session', 'account', 'passkey', 'two_factor', 'genealogy_person', 'genealogy_tree', 'genealogy_tree_member', 'genealogy_tree_invitation', 'genealogy_tree_history', 'layout_snapshot', 'mcp_token', 'genealogy_research_note', 'genealogy_research_media']) {
+    for (const table of ['user', 'session', 'account', 'passkey', 'two_factor', 'genealogy_person', 'genealogy_tree', 'genealogy_tree_member', 'genealogy_tree_invitation', 'genealogy_tree_join_request', 'genealogy_tree_history', 'layout_snapshot', 'mcp_token', 'genealogy_research_note', 'genealogy_research_media']) {
       expect(names).toContain(table);
     }
     expect((await client.execute('SELECT * FROM __drizzle_migrations')).rows).toHaveLength(migrationCount);

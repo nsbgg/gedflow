@@ -50,11 +50,12 @@ test('shared positioning is available to editors and stops being accessible imme
   const { id } = await owner.tree.create({ title: 'Shared positioning', data: document });
   const key = keyFor(id), layout = { nodes: [], privateMarker: 'shared-full-layout' };
   const editor = caller('layout-editor'), viewer = caller('layout-viewer'), stranger = caller('layout-stranger');
-  for (const [email, role, target] of [
-    ['layout-editor@example.test', 'editor', editor], ['layout-viewer@example.test', 'viewer', viewer],
+  for (const [role, target] of [
+    ['editor', editor], ['viewer', viewer],
   ] as const) {
-    const invitation = await owner.sharing.invite({ treeId: id, email, role });
-    await target.sharing.accept({ token: invitation.token });
+    const invitation = await owner.sharing.invite({ treeId: id, role, maxUsers: 1 });
+    const request = await target.sharing.accept({ token: invitation.token });
+    await owner.sharing.approveRequest({ treeId: id, requestId: request.requestId! });
   }
   expect(await owner.layoutCache.save({ ...key, layout })).toEqual({ saved: true });
   expect(await editor.layoutCache.load({ ...key, sessionId: crypto.randomUUID() })).toEqual(layout);
@@ -76,8 +77,9 @@ test('owner account export includes the tree positioning even when last saved by
   const { id } = await owner.tree.create({ title: 'Editor-authored positioning', data: document });
   const key = keyFor(id), layout = { nodes: [], marker: 'positioning-owned-by-tree' };
   const editor = caller('layout-editor');
-  const invite = await owner.sharing.invite({ treeId: id, email: 'layout-editor@example.test', role: 'editor' });
-  await editor.sharing.accept({ token: invite.token });
+  const invite = await owner.sharing.invite({ treeId: id, role: 'editor', maxUsers: 1 });
+  const request = await editor.sharing.accept({ token: invite.token });
+  await owner.sharing.approveRequest({ treeId: id, requestId: request.requestId! });
   expect(await editor.layoutCache.save({ ...key, layout })).toEqual({ saved: true });
   expect((await exportAccountData('layout-owner')).layouts).toContainEqual({ treeKey: key.treeKey, layout });
 });
@@ -114,8 +116,9 @@ test('editor account deletion retains the tree layout and tree deletion cascades
   const { id } = await owner.tree.create({ title: 'Tree-bound lifespan', data: document });
   const key = keyFor(id), layout = { nodes: [{ personId: 'position-fixture', x: 120, y: 80 }] };
   const editor = caller('layout-author-to-delete');
-  const invitation = await owner.sharing.invite({ treeId: id, email: 'layout-author-to-delete@example.test', role: 'editor' });
-  await editor.sharing.accept({ token: invitation.token });
+  const invitation = await owner.sharing.invite({ treeId: id, role: 'editor', maxUsers: 1 });
+  const request = await editor.sharing.accept({ token: invitation.token });
+  await owner.sharing.approveRequest({ treeId: id, requestId: request.requestId! });
   expect(await editor.layoutCache.save({ ...key, layout })).toEqual({ saved: true });
   await deleteAccountData('layout-author-to-delete');
   expect(await owner.layoutCache.load(key)).toEqual(layout);

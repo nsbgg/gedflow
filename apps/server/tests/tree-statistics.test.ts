@@ -28,9 +28,10 @@ beforeAll(async () => {
     await db.insert(user).values({ id, name: 'Same display name', email: `${id}@example.test`, emailVerified: true });
   }
   treeId = (await owner.tree.create({ title: 'Statistics test', data: document })).id;
-  for (const [id, role, account] of [['statistics-editor', 'editor', editor], ['statistics-viewer', 'viewer', viewer]] as const) {
-    const invitation = await owner.sharing.invite({ treeId, email: `${id}@example.test`, role });
-    await account.sharing.accept({ token: invitation.token });
+  for (const [role, account] of [['editor', editor], ['viewer', viewer]] as const) {
+    const invitation = await owner.sharing.invite({ treeId, role, maxUsers: 1 });
+    const request = await account.sharing.accept({ token: invitation.token });
+    await owner.sharing.approveRequest({ treeId, requestId: request.requestId! });
   }
   await editor.tree.update({ id: treeId, expectedRevision: 0, operation: 'create_person', data: { ...document, people: [...document.people, person('second')] } });
 });

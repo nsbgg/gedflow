@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { authClient } from '../auth/client';
 import { ConfirmDialog } from './confirm-dialog';
+import { clearPrivatePlaceCache } from '../utils/research-place-search';
 
 const serverUrl = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'http://localhost:3000';
 
@@ -30,6 +31,7 @@ export function AccountData() {
         return;
       }
       if (mode === 'delete') {
+        clearPrivatePlaceCache();
         window.localStorage.removeItem('gedflow-active-tree-id');
         await authClient.signOut().catch(() => undefined);
         window.location.assign('/account');

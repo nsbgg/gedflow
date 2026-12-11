@@ -124,6 +124,7 @@ type ImportLayoutChoice = {
   appendCount?: number;
   relationshipTypes?: RelationshipTypeDefinition[];
   research?: ResearchData;
+  documentTitle?: string;
 };
 
 function getManualTreeTitle(data: Data, mainId: string) {
@@ -131,7 +132,10 @@ function getManualTreeTitle(data: Data, mainId: string) {
   return rootPerson ? `${getDisplayName(rootPerson)}'s family tree` : "Family tree";
 }
 
-function getImportedTreeTitle(fileName: string) {
+function getImportedTreeTitle(fileName: string, documentTitle?: string) {
+  // Foreign files may carry titles beyond the account's existing name limit.
+  // Keep those files importable using the established filename fallback.
+  if (documentTitle?.trim() && documentTitle.trim().length <= 160) return documentTitle.trim();
   const title = fileName.replace(/\.(?:gedflow(?:\.json)?|json|ged)$/i, "").replace(/\+/g, " ").replace(/\s+/g, " ").trim();
   return title || "Imported family tree";
 }
@@ -589,8 +593,11 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
   const [accountTreeId, setAccountTreeId] = useState<string | null>(() => editorTarget.treeId === 'guest:current' ? null : editorTarget.treeId || (typeof window === "undefined" ? null : window.localStorage.getItem("gedflow-active-tree-id")));
   const [activeTreeStorage, setActiveTreeStorage] = useState<"guest" | "account" | null>(() => editorTarget.treeId === 'guest:current' ? 'guest' : editorTarget.treeId || (typeof window !== "undefined" && window.localStorage.getItem("gedflow-active-tree-id")) ? "account" : null);
   const [accountTreeReadOnly, setAccountTreeReadOnly] = useState(false);
+  const [treeTitle, setTreeTitle] = useState('Family tree');
   const [collaborationRole, setCollaborationRole] = useState('');
   const readOnlyTree = activeTreeStorage === 'account' && accountTreeReadOnly;
+  const readOnlyTreeRef = useRef(readOnlyTree);
+  readOnlyTreeRef.current = readOnlyTree;
   const session = authClient.useSession();
 
   useEffect(() => {
@@ -704,6 +711,8 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         const next = parseGedflowJson(tree.data);
         replaceRelationshipTypes(readRelationshipTypeDefinitions(tree.data));
         replaceResearch(readResearchData(tree.data));
+        setTreeTitle(tree.title);
+        readOnlyTreeRef.current = tree.role === 'viewer';
         setAccountTreeReadOnly(tree.role === 'viewer');
         if (tree.role === 'viewer') { setHistoryOpen(false); setIncludeExportHistory(false); setExportHistoryArchive(null); }
         setHistoryVersion(value => value + 1);
@@ -727,7 +736,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     if (!gedflowExportOpen || exportFormat !== 'gedflow') return null;
     const tree = chartRef.current?.store.getTree();
     const layout = tree?.graph_links ? serializeLayoutTree(tree, tree.graph_links, data) : undefined;
-    const researchOptions = { research, includeResearch: includeExportResearch };
+    const researchOptions = { title: treeTitle, research, includeResearch: includeExportResearch };
     const base = createGedflowJson(data, { relationshipTypes, ...researchOptions });
     const sizeOf = (document: ReturnType<typeof createGedflowJson>) => new TextEncoder().encode(JSON.stringify(document, null, 2)).byteLength;
     const baseBytes = sizeOf(base);
@@ -745,7 +754,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       : includeExportHistory ? historyBytes ?? baseBytes
       : baseBytes;
     return { layout: increase(layoutBytes), history: increase(historyBytes), selectedBytes: selectedBytes ?? baseBytes };
-  }, [data, exportHistoryArchive, exportScopeKey, gedflowExportOpen, exportFormat, includeExportResearch, includeExportHistory, includeExportLayout, relationshipTypes, research]);
+  }, [data, exportHistoryArchive, exportScopeKey, gedflowExportOpen, exportFormat, includeExportResearch, includeExportHistory, includeExportLayout, relationshipTypes, research, treeTitle]);
 
   useEffect(() => {
     if (!gedflowExportOpen) return;
@@ -802,10 +811,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     renderedTopologySignatureRef.current = getTopologySignature(pending.result.data);
     renderedSettingsKeyRef.current=`${layoutMode}:${showAllPeople}:${ancestryDepth}:${progenyDepth}`;
     renderedLayoutInputRef.current=stableSerializeLayoutInput(getLayoutCacheDataInput(pending.result.data,{show_all_people:true}));
-    void Promise.all([
+    if (!readOnlyTreeRef.current) void Promise.all([
       saveCachedLayout(pending.cacheKey, pending.result.tree, { backend: false }),
       createLayoutCacheKey(pending.cacheKey.treeKey, pending.result.data, currentLayoutSettings(pending.mainId, layoutMode, showAllPeople, ancestryDepth, progenyDepth))
-        .then((key) => saveCachedLayout(key, pending.result.tree)),
+        .then((key) => { if (!readOnlyTreeRef.current) return saveCachedLayout(key, pending.result.tree); }),
     ]).catch((cacheError) => console.warn("Could not save accepted background layout", cacheError));
     setPendingLayoutUpdate(null);
   }
@@ -895,7 +904,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         setHistoryVersion(version => version + 1);
         return { storage: "account", treeId: accountTreeId };
       } else {
-        const created = await createAccountTree(title || getManualTreeTitle(nextData, nextMainId), nextData, types, researchData);
+        const nextTitle = title || getManualTreeTitle(nextData, nextMainId);
+        const created = await createAccountTree(nextTitle, nextData, types, researchData);
+        setTreeTitle(nextTitle);
         setAccountTreeId(created.id);
         setActiveTreeStorage("account");
         window.localStorage.setItem("gedflow-active-tree-id", created.id);
@@ -905,7 +916,9 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       }
     }
     const guestTree = await loadGuestTree();
-    await saveGuestTree(nextData, nextMainId, undefined, operation, title || guestTree?.title || getManualTreeTitle(nextData, nextMainId), types, researchData);
+    const nextTitle = title || guestTree?.title || getManualTreeTitle(nextData, nextMainId);
+    await saveGuestTree(nextData, nextMainId, undefined, operation, nextTitle, types, researchData);
+    setTreeTitle(nextTitle);
     setActiveTreeStorage("guest");
     setGuestDataSaved(true);
     setHistoryVersion(version => version + 1);
@@ -928,6 +941,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const restoredGuest = !accountTree && activeTreeStorage === 'guest' ? await loadGuestTree() : null;
     const restoredData = accountTree ? parseGedflowJson(accountTree.data) : restoredGuest?.data;
     if (!restoredData) throw new Error("The tree is no longer available.");
+    setTreeTitle(accountTree?.title || restoredGuest?.title || getManualTreeTitle(restoredData, mainId));
     replaceRelationshipTypes(accountTree ? readRelationshipTypeDefinitions(accountTree.data) : restoredGuest?.relationshipTypes || []);
     replaceResearch(accountTree ? readResearchData(accountTree.data) : restoredGuest?.research || emptyResearchData());
     setHistoryVersion(version => version + 1);
@@ -1030,6 +1044,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         replaceRelationshipTypes([]);
         replaceResearch(emptyResearchData());
         window.sessionStorage.removeItem("gedflow-start-new-tree");
+        setTreeTitle('Family tree');
         setData([]);
         setMainId("");
         setActiveTreeStorage(null);
@@ -1048,8 +1063,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
             if (cancelled) return;
             replaceRelationshipTypes(readRelationshipTypeDefinitions(accountTree.data));
             replaceResearch(readResearchData(accountTree.data));
+            setTreeTitle(accountTree.title);
             setData(normalizedData);
             window.localStorage.setItem('gedflow-active-tree-id', accountTree.id);
+            readOnlyTreeRef.current = accountTree.role === 'viewer';
             setAccountTreeReadOnly(accountTree.role === 'viewer');
             setCollaborationRole(accountTree.role || 'owner');
             if (accountTree.role === 'viewer') setIncludeExportHistory(false);
@@ -1082,6 +1099,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       }
       if (cancelled) return;
       if (guestTree) {
+        setTreeTitle(guestTree.title || getManualTreeTitle(guestTree.data, guestTree.mainId || ''));
         replaceRelationshipTypes(guestTree.relationshipTypes || []);
         replaceResearch(guestTree.research || emptyResearchData());
         const normalizedData = normalizeChartData(guestTree.data);
@@ -1097,6 +1115,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         const response = await fetch(sourceUrl);
         if (!response.ok) throw new Error(`Could not load family tree (${response.status})`);
         let loadedData: Data;
+        let loadedTitle = getImportedTreeTitle(sourceUrl.split('/').pop() || 'Family tree');
         if (sourceUrl.toLowerCase().endsWith(".ged")) {
           const gedcomText = await response.text();
           defaultGedcomRef.current = new File([gedcomText], sourceUrl.split("/").pop() || "family-tree.ged", { type: "text/plain" });
@@ -1106,10 +1125,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         } else {
           const document = await response.json();
           loadedData = parseGedflowJson(document);
+          loadedTitle = document?.tree?.title || loadedTitle;
           replaceRelationshipTypes(readRelationshipTypeDefinitions(document));
           replaceResearch(readResearchData(document));
         }
         if (!cancelled) {
+          setTreeTitle(loadedTitle);
           setData(loadedData);
           setMainId(getInitialMainId(loadedData));
           setActiveTreeStorage(null);
@@ -1439,13 +1460,13 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     const treeKey = activeTreeStorage === "account" && accountTreeId ? `account:${accountTreeId}` : "guest:current";
     const layoutCacheData = nextData.length ? nextData : result.data;
     const layoutCacheOptions = safeMainId === options.main_id ? options : { ...options, main_id: safeMainId };
-    if (cacheResult) void Promise.all([
+    if (cacheResult && !readOnlyTreeRef.current) void Promise.all([
       createLayoutCacheKey(treeKey, layoutCacheData, layoutCacheOptions).then((key) => saveCachedLayout(key, result.tree, { backend: false })),
-      createLayoutCacheKey(treeKey, result.data, layoutCacheOptions).then((key) => saveCachedLayout(key, result.tree)),
+      createLayoutCacheKey(treeKey, result.data, layoutCacheOptions).then((key) => { if (!readOnlyTreeRef.current) return saveCachedLayout(key, result.tree); }),
     ])
       .catch((cacheError) => {
         console.warn("Could not save layout", cacheError);
-        if (treeKey.startsWith('account:')) showToast('warning', 'Die Positionen sind sichtbar, konnten aber nicht dauerhaft gespeichert werden.');
+        if (treeKey.startsWith('account:') && !readOnlyTreeRef.current) showToast('warning', 'Die Positionen sind sichtbar, konnten aber nicht dauerhaft gespeichert werden.');
       });
     return result.data;
   }
@@ -1571,10 +1592,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         const fresh = lastLayoutResponseRef.current;
         if (hasCachedLayout && laidOut && fresh && cached && layoutPositionsDiffer(cached, fresh.tree)) {
           setPendingLayoutUpdate({ result: fresh, mainId: initialMainId, cacheKey });
-        } else if (hasCachedLayout && fresh) {
+        } else if (hasCachedLayout && fresh && !readOnlyTreeRef.current) {
           void Promise.all([
             saveCachedLayout(cacheKey, fresh.tree, { backend: false }),
-            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => saveCachedLayout(key, fresh.tree)),
+            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => { if (!readOnlyTreeRef.current) return saveCachedLayout(key, fresh.tree); }),
           ]).catch((cacheError) => console.warn("Could not refresh session layout cache", cacheError));
         }
         defaultGedcomRef.current = null;
@@ -1698,10 +1719,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         const fresh = lastLayoutResponseRef.current;
         if (cachedGraphShown && cached && laidOut && fresh && layoutPositionsDiffer(cached, fresh.tree)) {
           setPendingLayoutUpdate({ result: fresh, mainId, cacheKey });
-        } else if (cachedGraphShown && fresh) {
+        } else if (cachedGraphShown && fresh && !readOnlyTreeRef.current) {
           void Promise.all([
             saveCachedLayout(cacheKey, fresh.tree, { backend: false }),
-            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => saveCachedLayout(key, fresh.tree)),
+            createLayoutCacheKey(treeKey, fresh.data, options).then((key) => { if (!readOnlyTreeRef.current) return saveCachedLayout(key, fresh.tree); }),
           ]).catch((cacheError) => console.warn("Could not refresh session layout cache", cacheError));
         }
       }
@@ -1987,7 +2008,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
     showToast('success', 'Relationship saved');
   }
 
-  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode, fileName: string, gedcomFile?: File, savedLayout?: LayoutTreeDto, savedHistory?: TreeHistoryArchive, importedTypes: RelationshipTypeDefinition[] = [], importedResearch = emptyResearchData()) {
+  async function applyImportedData(importedData: Data, nextMainId: string, nextLayoutMode: LayoutMode, fileName: string, gedcomFile?: File, savedLayout?: LayoutTreeDto, savedHistory?: TreeHistoryArchive, importedTypes: RelationshipTypeDefinition[] = [], importedResearch = emptyResearchData(), documentTitle?: string) {
     const previousData = data;
     const previousMainId = mainId;
     let keepImportChoiceOpen = false;
@@ -2028,6 +2049,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
               maxConnections: choice.maxConnections,
               fileName,
               reason: choice.reason,
+              documentTitle,
               savedHistory,
               relationshipTypes: importedTypes,
               research: importedResearch,
@@ -2045,7 +2067,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       const importedLayout = savedLayout || lastLayoutResponseRef.current?.tree;
       layoutApplied = true;
       const resolvedMainId = savedLayout?.main_id || chartRef.current?.store.getMainId() || nextMainId;
-      const savedTree = await persistTree(laidOutData, resolvedMainId, getImportedTreeTitle(fileName), Boolean(session.data?.user), 'update_tree', importedTypes, importedResearch);
+      const savedTree = await persistTree(laidOutData, resolvedMainId, getImportedTreeTitle(fileName, documentTitle), Boolean(session.data?.user), 'update_tree', importedTypes, importedResearch);
       replaceRelationshipTypes(importedTypes);
       replaceResearch(importedResearch);
       let historyRestoreFailed = false;
@@ -2113,6 +2135,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
           maxConnections: Math.max(0, ...importedData.map((person) => person.rels.parents.length + person.rels.spouses.length + person.rels.children.length)),
           fileName,
           reason: "detailed-failed",
+          documentTitle,
           savedHistory,
           relationshipTypes: importedTypes,
           research: importedResearch,
@@ -2136,7 +2159,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       void applyAppendedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, importChoice.appendCount, importChoice.relationshipTypes, importChoice.research);
       return;
     }
-    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, undefined, importChoice.savedLayout, importChoice.savedHistory, importChoice.relationshipTypes, importChoice.research);
+    void applyImportedData(importChoice.data, importChoice.mainId, nextLayoutMode, importChoice.fileName, undefined, importChoice.savedLayout, importChoice.savedHistory, importChoice.relationshipTypes, importChoice.research, importChoice.documentTitle);
   }
 
   async function cancelPendingImport() {
@@ -2175,6 +2198,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       let importedData: Data;
       let savedLayout: LayoutTreeDto | undefined;
       let savedHistory: TreeHistoryArchive | undefined;
+      let documentTitle: string | undefined;
       let importedTypes: RelationshipTypeDefinition[] = [];
       let importedResearch = emptyResearchData();
       try {
@@ -2183,9 +2207,10 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         importedResearch = readResearchData(parsedFile);
         importedData = parseGedflowJson(parsedFile);
         if (parsedFile && typeof parsedFile === "object") {
-          const extras = parsedFile as { layout?: unknown; history?: unknown };
+          const extras = parsedFile as { layout?: unknown; history?: unknown; tree?: { title?: string } };
+          documentTitle = extras.tree?.title;
           if (isCompatibleLayoutTree(extras.layout, importedData)) savedLayout = extras.layout;
-          if (extras.history !== undefined) savedHistory = normalizeImportedHistory(extras.history, getImportedTreeTitle(file.name));
+          if (extras.history !== undefined) savedHistory = normalizeImportedHistory(extras.history, getImportedTreeTitle(file.name, documentTitle));
         }
       } catch (jsonError: unknown) {
         throw new Error("The selected GedFlow file is invalid or uses an unsupported format.", { cause: jsonError });
@@ -2194,7 +2219,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
         throw new Error("The selected file does not contain any people");
       }
       if (!importedData.length) {
-        await persistTree([], '', getImportedTreeTitle(file.name), Boolean(session.data?.user), 'update_tree', importedTypes, importedResearch);
+        await persistTree([], '', getImportedTreeTitle(file.name, documentTitle), Boolean(session.data?.user), 'update_tree', importedTypes, importedResearch);
         replaceRelationshipTypes(importedTypes);
         replaceResearch(importedResearch);
         displayEmptyTree();
@@ -2206,12 +2231,12 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       const needsChoice = exceedsImportLayoutLimits(importStats, IMPORT_LAYOUT_LIMITS);
       const nextMainId = savedLayout?.main_id || getInitialMainId(importedData);
       if (needsChoice && !savedLayout) {
-        setPendingImport({ data: importedData, mainId: nextMainId, ...importStats, fileName: file.name, reason: "threshold", savedHistory, relationshipTypes: importedTypes, research: importedResearch });
+        setPendingImport({ data: importedData, mainId: nextMainId, ...importStats, fileName: file.name, reason: "threshold", savedHistory, relationshipTypes: importedTypes, research: importedResearch, documentTitle });
         finishGraphUpdate(true);
         await waitForGraphAnimation();
         return;
       }
-      await applyImportedData(importedData, nextMainId, "detailed", file.name, undefined, savedLayout, savedHistory, importedTypes, importedResearch);
+      await applyImportedData(importedData, nextMainId, "detailed", file.name, undefined, savedLayout, savedHistory, importedTypes, importedResearch, documentTitle);
     } catch (importError: unknown) {
       console.error("Family tree import failed", importError);
       finishGraphUpdate(true);
@@ -2349,6 +2374,7 @@ export default function FamilyTreePage({ sourceUrl = DEFAULT_SOURCE_URL }: Famil
       if (!isCurrentExport(request)) return;
       exportStage = 'document';
       const blob = new Blob([JSON.stringify(createGedflowJson(data, {
+        title: treeTitle,
         relationshipTypes,
         research,
         includeResearch: includeExportResearch,

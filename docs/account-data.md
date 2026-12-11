@@ -16,7 +16,10 @@ The archive uses `format: "gedflow-account"`, `version: 1` and contains:
 - MCP connection metadata, passkey labels and creation timestamps.
 - Session metadata, configured sign-in providers, import metadata and saved
   account layout snapshots.
-- Membership roles and invitations created by the account, without invitation tokens.
+- Membership roles and invitation-link limits/usage/expiry/revocation metadata,
+  without invitation tokens or hashes.
+- Own join requests and requests for owned trees, including their review status;
+  no unrelated account's requests or private shared-tree contents.
 
 It excludes passwords/hashes, session tokens, MCP bearer tokens/hashes, passkey
 credential material, authenticator secrets and recovery codes. Public MCP token
@@ -41,18 +44,25 @@ sessions, passkeys and MCP tokens. Account import metadata is removed explicitly
 Outstanding reset/second-factor tokens and pending passkey ceremonies linked to
 the account are removed as well.
 Unreferenced normalized dates belonging to the deleted trees are removed;
-dates still referenced by other data are retained. History attribution in another
+dates still referenced by other data are retained. The same candidate-based
+cleanup now runs within tree deletion and normalized document replacement, so a
+previous tree deletion cannot leave dates for a later account deletion to miss.
+Migration 0012 cleans already orphaned dates. Join requests and invitation records
+are removed by their user/tree foreign-key cascades. History attribution in another
 owner's tree becomes **Deleted account**. Other owners' trees and browser guest
-data are retained. The browser returns to the signed-out account page.
+data are retained. Private place-search caches are cleared after successful account
+deletion and during sign-out, including in-memory entries and late responses.
+Guest deletion/expiry clears those caches as well; map consent/theme preferences
+remain. The browser returns to the signed-out account page.
 
 The operation has no undo. Previously downloaded archives and offline database
 backups are separate copies and are not modified by this operation. Manage backup
 retention separately. The database connection enables SQLite foreign keys at
 startup; deletion fails closed if cascading constraints are not enabled.
 
-No additional schema migration is needed beyond migrations 0006–0008 used by
-account security. Current local installations with those fields already applied
-must not replay their SQL.
+Apply the current migration journal with `bun run db:migrate`: migration 0012
+cleans orphan dates and 0013 adds limited links and join requests. Do not manually
+replay older account-security migrations 0006–0008 or reset an existing database.
 
 ## Validation
 
